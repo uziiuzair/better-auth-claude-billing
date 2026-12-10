@@ -106,16 +106,18 @@ function errorCodeOf(body: unknown): string | undefined {
 
 function fail(what: string, a: Answer): never {
   const code = errorCodeOf(a.body);
-  const cause = { status: a.status, body: redact(a.body) };
+  // A non-JSON body could echo our form (refresh token, assertion): never keep it.
+  const cause = a.json
+    ? { status: a.status, body: redact(a.body) }
+    : { status: a.status, contentType: a.headers.get("content-type") ?? undefined };
   if (a.status >= 400 && a.status < 500) {
     throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
       message: `Anthropic rejected ${what} (${a.status}${code ? ` ${code}` : ""})`,
       cause,
     });
   }
-  throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
+  throw new ClaudeBillingError("ANTHROPIC_UNAVAILABLE", {
     message: `Anthropic failed ${what} (${a.status}${code ? ` ${code}` : ""})`,
-    status: 502,
     cause,
   });
 }
@@ -125,7 +127,7 @@ function causeCode(err: unknown): string | undefined {
   return typeof c === "string" ? c : undefined;
 }
 
-/** Fetch for everything except refresh: any rejection becomes a 502 without secrets. */
+/** Fetch for everything except refresh: rejections become ANTHROPIC_UNAVAILABLE, no secrets. */
 async function send(opts: ResolvedOptions, what: string, url: string, init: RequestInit) {
   let res: Response;
   try {
@@ -133,17 +135,15 @@ async function send(opts: ResolvedOptions, what: string, url: string, init: Requ
   } catch (err) {
     const code = causeCode(err);
     // Deliberately no `cause`: the original error may echo the request.
-    throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
+    throw new ClaudeBillingError("ANTHROPIC_UNAVAILABLE", {
       message: `Could not reach Anthropic for ${what}${code ? ` (${code})` : ""}`,
-      status: 502,
     });
   }
   const a = await read(res);
   if (a.status < 200 || a.status >= 300) fail(what, a);
   if (!a.json) {
-    throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
+    throw new ClaudeBillingError("ANTHROPIC_UNAVAILABLE", {
       message: `Anthropic sent an unreadable answer for ${what} (${a.status})`,
-      status: 502,
     });
   }
   return obj(a.body);
@@ -252,9 +252,8 @@ export async function pushAuthorizationRequest(
   const requestUri = str(b.request_uri);
   const expiresIn = num(b.expires_in);
   if (!requestUri || expiresIn === undefined) {
-    throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
+    throw new ClaudeBillingError("ANTHROPIC_UNAVAILABLE", {
       message: "Anthropic's authorization request answer has no request_uri",
-      status: 502,
     });
   }
   return { requestUri, expiresIn };
@@ -280,9 +279,8 @@ export async function exchangeCode(
   });
   const t = toTokenSet(b);
   if (!t) {
-    throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
+    throw new ClaudeBillingError("ANTHROPIC_UNAVAILABLE", {
       message: "Anthropic's code exchange answer has no access token",
-      status: 502,
     });
   }
   return t;
@@ -344,7 +342,8 @@ export async function refreshTokens(
   if (a.status >= 400 && a.status < 500) {
     // Anthropic's docs: a suspended organization also answers plain
     // invalid_grant, with nothing in the response to tell it apart.
-    if (code === "invalid_grant") return { kind: "invalid_grant", suspended: false };
+    if (a.status === 400 && code === "invalid_grant")
+      return { kind: "invalid_grant", suspended: false };
     return { kind: "config_error", code: code ?? `http_${a.status}` };
   }
   return { kind: "maybe_sent" };

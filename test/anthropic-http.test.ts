@@ -147,7 +147,10 @@ describe("operator token", () => {
   it("a failed exchange is not cached and the next call retries", async () => {
     const env = await setup();
     env.fake.fail("operator", json(500, { type: "error", error: { type: "api_error" } }));
-    await expect(getOperatorToken(env.ctx, env.opts)).rejects.toMatchObject({ status: 502 });
+    await expect(getOperatorToken(env.ctx, env.opts)).rejects.toMatchObject({
+      code: "ANTHROPIC_UNAVAILABLE",
+      status: 503,
+    });
     await expect(getOperatorToken(env.ctx, env.opts)).resolves.toMatch(/^sk-ant-oat01-op-/);
   });
 
@@ -486,6 +489,15 @@ describe("refreshTokens", () => {
     });
   });
 
+  it("invalid_grant on a non-400 status -> config_error", async () => {
+    const { env, refresh } = await linked();
+    env.fake.fail("token.refresh", json(401, { error: "invalid_grant" }));
+    expect(await refreshTokens(env.ctx, env.opts, refresh)).toEqual({
+      kind: "config_error",
+      code: "invalid_grant",
+    });
+  });
+
   it("200 with an unreadable body -> maybe_sent", async () => {
     const { env, refresh } = await linked();
     env.fake.fail("token.refresh", new Response("<html>", { status: 200 }));
@@ -521,7 +533,7 @@ describe("errors", () => {
     }
   });
 
-  it("network failure throws a 502 without secrets", async () => {
+  it("network failure throws ANTHROPIC_UNAVAILABLE without secrets", async () => {
     const env = await setup();
     env.fake.fail("par", "network");
     const err = await pushAuthorizationRequest(env.ctx, env.opts, {
@@ -531,14 +543,50 @@ describe("errors", () => {
       userProfileId: "uprof_x",
       offlineAccess: false,
     }).catch((e) => e);
-    expect(err).toMatchObject({ name: "ClaudeBillingError", status: 502 });
+    expect(err).toMatchObject({
+      name: "ClaudeBillingError",
+      code: "ANTHROPIC_UNAVAILABLE",
+      status: 503,
+    });
+    expect(err.cause).toBeUndefined();
   });
 
-  it("5xx throws a 502", async () => {
+  it("5xx throws ANTHROPIC_UNAVAILABLE (503)", async () => {
     const env = await setup();
     env.fake.fail("revoke", json(500, { type: "error", error: { type: "api_error" } }));
     await expect(revoke(env.ctx, env.opts, { connectionId: "ocon_x" })).rejects.toMatchObject({
-      status: 502,
+      code: "ANTHROPIC_UNAVAILABLE",
+      status: 503,
+    });
+  });
+
+  it("a non-JSON error body is never put in cause", async () => {
+    const env = await setup();
+    const echo = "client_assertion=eyJLEAK&refresh_token=sk-ant-ort01-LEAK";
+    env.fake.fail(
+      "token.code",
+      new Response(echo, { status: 400, headers: { "content-type": "text/plain" } }),
+    );
+    const err = await exchangeCode(env.ctx, env.opts, {
+      code: "code_x",
+      redirectUri: REDIRECT,
+      codeVerifier: VERIFIER,
+    }).catch((e) => e);
+    expect(err).toMatchObject({ code: "ANTHROPIC_CONFIG_ERROR", status: 500 });
+    expect(err.cause).toEqual({ status: 400, contentType: "text/plain" });
+    env.fake.fail("revoke", new Response(echo, { status: 502 }));
+    const err2 = await revoke(env.ctx, env.opts, { connectionId: "ocon_x" }).catch((e) => e);
+    expect(err2).toMatchObject({ code: "ANTHROPIC_UNAVAILABLE", status: 503 });
+    expect(err2.cause).toEqual({ status: 502, contentType: "text/plain;charset=UTF-8" });
+    expect(inspect([err, err2], { depth: 20 })).not.toContain("LEAK");
+  });
+
+  it("unreadable 2xx answer throws ANTHROPIC_UNAVAILABLE", async () => {
+    const env = await setup();
+    env.fake.fail("revoke", new Response("<html>", { status: 200 }));
+    await expect(revoke(env.ctx, env.opts, { connectionId: "ocon_x" })).rejects.toMatchObject({
+      code: "ANTHROPIC_UNAVAILABLE",
+      status: 503,
     });
   });
 });

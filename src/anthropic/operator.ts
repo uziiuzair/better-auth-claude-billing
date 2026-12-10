@@ -36,9 +36,8 @@ async function mint(ctx: AnthropicCtx, opts: ResolvedOptions): Promise<string> {
   const token = typeof b.access_token === "string" ? b.access_token : undefined;
   const expiresIn = typeof b.expires_in === "number" ? b.expires_in : undefined;
   if (!token || expiresIn === undefined) {
-    throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
+    throw new ClaudeBillingError("ANTHROPIC_UNAVAILABLE", {
       message: "Anthropic's operator token answer has no access token",
-      status: 502,
     });
   }
   cache.set(opts, { token, expiresAt: issuedAt + expiresIn * 1000 });
@@ -71,9 +70,8 @@ export async function createUserProfile(
     body: { name: p.name, external_user_details: { reference_id: p.referenceId } },
   });
   if (typeof b.id !== "string") {
-    throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
+    throw new ClaudeBillingError("ANTHROPIC_UNAVAILABLE", {
       message: "Anthropic's user profile answer has no id",
-      status: 502,
     });
   }
   return { id: b.id };

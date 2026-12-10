@@ -83,7 +83,7 @@ describe("claudeBilling plugin", () => {
     expect(p.id).toBe("claudeBilling");
     expect(p.schema).toHaveProperty("claudeBillingLink");
     expect(p.schema).toHaveProperty("claudeBillingKey");
-    expect(Object.keys(p.$ERROR_CODES)).toHaveLength(11);
+    expect(Object.keys(p.$ERROR_CODES)).toHaveLength(12);
   });
   it("link schema has unique ids and an epoch lock default", () => {
     const f = claudeBilling(valid).schema.claudeBillingLink.fields;

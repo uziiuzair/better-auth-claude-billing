@@ -6,9 +6,26 @@
  * enforces the 10-minute lifetime itself (against `opts._now`); the stored row
  * lives twice as long so a late callback still learns its callback URLs and
  * gets a proper error redirect instead of the `/` fallback.
+ *
+ * The callback only completes in the browser that started the flow (a signed,
+ * httpOnly state cookie must match `state`) and only for the user who started
+ * it (session user = pending user). Otherwise someone could send their own
+ * authorize URL to a victim and get the victim's Claude account linked to
+ * their row. Those checks run before the state is consumed.
  */
-import { APIError, createAuthEndpoint, sessionMiddleware } from "better-auth/api";
-import { authorizeUrl, exchangeCode, pushAuthorizationRequest } from "../anthropic/http";
+import {
+  APIError,
+  createAuthEndpoint,
+  getSessionFromCtx,
+  sessionMiddleware,
+} from "better-auth/api";
+import {
+  authorizeUrl,
+  exchangeCode,
+  pushAuthorizationRequest,
+  type RevokeBy,
+  revoke,
+} from "../anthropic/http";
 import { resolveCustomer } from "../customer";
 import { ClaudeBillingError, type ClaudeBillingErrorCode, withApiErrors } from "../errors";
 import type { ResolvedOptions } from "../options";
@@ -18,6 +35,8 @@ import { type Customer, ensureLinkRow, findLink, markLinked } from "../store";
 export const CALLBACK_ISSUER = "https://identity.anthropic.com/users";
 export const LINK_STATE_TTL_MS = 10 * 60_000;
 const STATE_PREFIX = "claude-billing:";
+/** Signed cookie binding a pending link to the browser that started it. */
+export const STATE_COOKIE = "claude_billing_state";
 
 interface PendingLink {
   codeVerifier: string;
@@ -129,6 +148,15 @@ async function defaultProfileName(
   return user?.name || user?.email || customer.referenceId;
 }
 
+function parsePending(value: string | undefined): PendingLink | undefined {
+  if (!value) return undefined;
+  try {
+    return JSON.parse(value) as PendingLink;
+  } catch {
+    return undefined;
+  }
+}
+
 export function linkEndpoints(opts: ResolvedOptions) {
   return {
     claudeBillingLink: createAuthEndpoint(
@@ -187,6 +215,10 @@ export function linkEndpoints(opts: ResolvedOptions) {
           userId: customer.userId,
           expiresAt: opts._now() + LINK_STATE_TTL_MS,
         };
+        const cookie = ctx.context.createAuthCookie(STATE_COOKIE, {
+          maxAge: LINK_STATE_TTL_MS / 1000,
+        });
+        await ctx.setSignedCookie(cookie.name, state, ctx.context.secret, cookie.attributes);
         await ctx.context.internalAdapter.createVerificationValue({
           identifier: STATE_PREFIX + state,
           value: JSON.stringify(pending),
@@ -206,18 +238,28 @@ export function linkEndpoints(opts: ResolvedOptions) {
         const fallback = new URL("/", ctx.context.baseURL).toString();
 
         const state = param("state");
-        const consumed = state
-          ? await ctx.context.internalAdapter.consumeVerificationValue(STATE_PREFIX + state)
+        const found = state
+          ? await ctx.context.internalAdapter.findVerificationValue(STATE_PREFIX + state)
           : null;
-        let pending: PendingLink | undefined;
-        try {
-          pending = consumed ? (JSON.parse(consumed.value) as PendingLink) : undefined;
-        } catch {}
-        if (!pending) throw ctx.redirect(withErrorParam(fallback, "LINK_STATE_INVALID"));
+        const pending = parsePending(found?.value);
+        if (!state || !pending) throw ctx.redirect(withErrorParam(fallback, "LINK_STATE_INVALID"));
 
         const p = pending;
         const fail = (code: ClaudeBillingErrorCode) =>
           ctx.redirect(withErrorParam(p.errorCallbackURL ?? p.callbackURL, code));
+
+        // Same browser (state cookie) and same user (session), before consuming.
+        const cookie = ctx.context.createAuthCookie(STATE_COOKIE);
+        const cookieState = await ctx.getSignedCookie(cookie.name, ctx.context.secret);
+        const session = await getSessionFromCtx(ctx);
+        if (cookieState !== state || !session || session.user.id !== p.userId) {
+          throw fail("LINK_STATE_INVALID");
+        }
+        const consumed = await ctx.context.internalAdapter.consumeVerificationValue(
+          STATE_PREFIX + state,
+        );
+        ctx.setCookie(cookie.name, "", { ...cookie.attributes, maxAge: 0 });
+        if (!consumed) throw fail("LINK_STATE_INVALID");
 
         if (!(p.expiresAt > opts._now())) throw fail("LINK_STATE_INVALID");
         // RFC 9207: check the issuer before trusting anything else, errors included.
@@ -232,6 +274,8 @@ export function linkEndpoints(opts: ResolvedOptions) {
         if (row.status === "linked") throw fail("ALREADY_LINKED");
 
         let connectionId: string | null = null;
+        let won = false;
+        let surplus: RevokeBy | undefined;
         try {
           const now = opts._now();
           const tokens = await exchangeCode(ctx, opts, {
@@ -240,7 +284,8 @@ export function linkEndpoints(opts: ResolvedOptions) {
             codeVerifier: p.codeVerifier,
           });
           connectionId = tokens.connectionId ?? null;
-          await markLinked(ctx, row.id, {
+          surplus = connectionId ? { connectionId } : { token: tokens.accessToken };
+          won = await markLinked(ctx, row.id, {
             connectionId,
             linkedByUserId: p.userId,
             linkedAt: new Date(now),
@@ -261,6 +306,18 @@ export function linkEndpoints(opts: ResolvedOptions) {
         } catch (err) {
           if (err instanceof ClaudeBillingError) throw fail(err.code);
           throw err;
+        }
+        if (!won) {
+          // Another callback linked this customer first: drop our connection.
+          if (surplus) {
+            await revoke(ctx, opts, surplus).catch((err: unknown) => {
+              const code = err instanceof ClaudeBillingError ? err.code : "unknown error";
+              ctx.context.logger.error(
+                `claudeBilling: could not revoke a surplus connection (${code})`,
+              );
+            });
+          }
+          throw fail("ALREADY_LINKED");
         }
 
         if (opts.hooks?.onLinked) {

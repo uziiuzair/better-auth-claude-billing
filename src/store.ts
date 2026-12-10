@@ -53,7 +53,7 @@ export interface TokenWrite {
 
 export interface StoreCtx {
   context: Pick<AuthContext, "secret"> & {
-    adapter: Pick<AuthContext["adapter"], "findOne" | "create" | "update">;
+    adapter: Pick<AuthContext["adapter"], "findOne" | "create" | "update" | "updateMany">;
   };
 }
 
@@ -146,8 +146,9 @@ async function updateRow(ctx: StoreCtx, id: string, update: Partial<LinkRow>) {
 }
 
 /**
- * Status `linked` with the new connection. Tokens are stored only when given
- * (token mode); otherwise any stored tokens are cleared.
+ * Atomically set status `linked` with the new connection, only if the row is
+ * not already linked. Returns `false` when another callback won the race.
+ * Tokens are stored only when given (token mode); otherwise they are cleared.
  */
 export async function markLinked(
   ctx: StoreCtx,
@@ -158,7 +159,7 @@ export async function markLinked(
     linkedAt: Date;
     tokens?: TokenWrite;
   },
-): Promise<LinkRow | null> {
+): Promise<boolean> {
   const tokens = await encryptTokens(
     ctx,
     data.tokens ?? {
@@ -168,16 +169,25 @@ export async function markLinked(
       accessTokenExpiresAt: null,
     },
   );
-  return updateRow(ctx, id, {
-    status: "linked",
-    connectionId: data.connectionId,
-    linkedByUserId: data.linkedByUserId,
-    linkedAt: data.linkedAt,
-    unlinkedAt: null,
-    unlinkReason: null,
-    refreshLockUntil: new Date(0),
-    ...tokens,
+  const count = await ctx.context.adapter.updateMany({
+    model: LINK_MODEL,
+    where: [
+      { field: "id", value: id },
+      { field: "status", operator: "ne", value: "linked" },
+    ],
+    update: {
+      status: "linked",
+      connectionId: data.connectionId,
+      linkedByUserId: data.linkedByUserId,
+      linkedAt: data.linkedAt,
+      unlinkedAt: null,
+      unlinkReason: null,
+      refreshLockUntil: new Date(0),
+      updatedAt: new Date(),
+      ...tokens,
+    },
   });
+  return count === 1;
 }
 
 /** Status `unlinked` (or another not-linked status) with a reason; clears tokens. */

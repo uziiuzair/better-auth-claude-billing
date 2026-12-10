@@ -34,22 +34,46 @@ async function startLink(
     errorCallbackURL: OOPS,
   },
 ) {
-  const { url } = await e.auth.api.claudeBillingLink({ body, headers });
+  const { response, headers: out } = await e.auth.api.claudeBillingLink({
+    body,
+    headers,
+    returnHeaders: true,
+  });
+  const { url } = response;
   const requestUri = new URL(url).searchParams.get("request_uri") as string;
   const state = e.fake.parParams(requestUri).state as string;
-  return { url, requestUri, state };
+  // The browser that started the flow: session cookie + the state cookie /link set.
+  const browser = withCookies(headers, out.getSetCookie());
+  return { url, requestUri, state, browser, setCookies: out.getSetCookie() };
 }
 
-function callback(e: Env, params: Record<string, string>) {
+/** `headers` plus the name=value part of each Set-Cookie (later ones win). */
+function withCookies(headers: Headers, setCookies: string[]): Headers {
+  const jar = new Map<string, string>();
+  for (const c of (headers.get("cookie") ?? "").split("; ").filter(Boolean)) {
+    const i = c.indexOf("=");
+    jar.set(c.slice(0, i), c.slice(i + 1));
+  }
+  for (const sc of setCookies) {
+    const pair = sc.split(";")[0] as string;
+    const i = pair.indexOf("=");
+    jar.set(pair.slice(0, i), pair.slice(i + 1));
+  }
+  return new Headers({ cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; ") });
+}
+
+function callback(e: Env, params: Record<string, string>, browser?: Headers) {
   return e.auth.handler(
-    new Request(`${e.base}/claude-billing/callback?${new URLSearchParams(params)}`),
+    new Request(`${e.base}/claude-billing/callback?${new URLSearchParams(params)}`, {
+      headers: browser,
+    }),
   );
 }
 
 async function fullLink(e: Env, headers: Headers) {
   const s = await startLink(e, headers);
   const code = e.fake.approve(s.requestUri);
-  const res = await callback(e, { code, state: s.state, iss: ISS });
+  const res = await callback(e, { code, state: s.state, iss: ISS }, s.browser);
   return { ...s, code, res };
 }
 
@@ -163,9 +187,9 @@ describe("link flow", () => {
   it("state replay rejected", async () => {
     const e = await env();
     const headers = await e.signIn();
-    const { code, state, res } = await fullLink(e, headers);
+    const { code, state, res, browser } = await fullLink(e, headers);
     expect(res.headers.get("location")).toBe(DONE);
-    const again = await callback(e, { code, state, iss: ISS });
+    const again = await callback(e, { code, state, iss: ISS }, browser);
     expect(again.status).toBe(302);
     expect(new URL(again.headers.get("location") as string, ORIGIN).searchParams.get("error")).toBe(
       "LINK_STATE_INVALID",
@@ -176,10 +200,10 @@ describe("link flow", () => {
   it("expired state", async () => {
     const e = await env();
     const headers = await e.signIn();
-    const { requestUri, state } = await startLink(e, headers);
+    const { requestUri, state, browser } = await startLink(e, headers);
     const code = e.fake.approve(requestUri);
     e.clock.advance(10 * MIN + 1);
-    const res = await callback(e, { code, state, iss: ISS });
+    const res = await callback(e, { code, state, iss: ISS }, browser);
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(`${OOPS}?error=LINK_STATE_INVALID`);
     expect(calls(e, "token.code")).toHaveLength(0);
@@ -201,9 +225,9 @@ describe("link flow", () => {
     const e = await env();
     const headers = await e.signIn();
     for (const iss of ["https://evil.test", undefined]) {
-      const { requestUri, state } = await startLink(e, headers);
+      const { requestUri, state, browser } = await startLink(e, headers);
       const code = e.fake.approve(requestUri);
-      const res = await callback(e, iss ? { code, state, iss } : { code, state });
+      const res = await callback(e, iss ? { code, state, iss } : { code, state }, browser);
       expect(res.status).toBe(302);
       expect(res.headers.get("location")).toBe(`${OOPS}?error=LINK_STATE_INVALID`);
     }
@@ -214,19 +238,23 @@ describe("link flow", () => {
   it("error=access_denied from Anthropic", async () => {
     const e = await env();
     const headers = await e.signIn();
-    const { requestUri, state } = await startLink(e, headers, {
+    const { requestUri, state, browser } = await startLink(e, headers, {
       callbackURL: DONE,
       errorCallbackURL: `${OOPS}?x=1`,
     });
     e.fake.deny(requestUri);
-    const res = await callback(e, { error: "access_denied", state, iss: ISS });
+    const res = await callback(e, { error: "access_denied", state, iss: ISS }, browser);
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(`${OOPS}?x=1&error=LINK_DENIED`);
 
     // Without errorCallbackURL the error goes to callbackURL.
     const s2 = await startLink(e, headers, { callbackURL: "/done" });
     e.fake.deny(s2.requestUri);
-    const res2 = await callback(e, { error: "access_denied", state: s2.state, iss: ISS });
+    const res2 = await callback(
+      e,
+      { error: "access_denied", state: s2.state, iss: ISS },
+      s2.browser,
+    );
     expect(res2.headers.get("location")).toBe("/done?error=LINK_DENIED");
   });
 
@@ -366,4 +394,95 @@ describe("link flow", () => {
     expect(e.fake.state.accessTokens.has(r.accessToken)).toBe(false);
     expect(new Date(r.accessTokenExpiresAt).getTime()).toBeGreaterThan(e.clock.now());
   });
+  it("state cookie is signed, httpOnly, SameSite=Lax, 10 min, cleared by the callback", async () => {
+    const e = await env();
+    const headers = await e.signIn();
+    const s = await startLink(e, headers);
+    const sc = s.setCookies.find((c) => c.includes("claude_billing_state")) as string;
+    expect(sc).toBeTruthy();
+    expect(sc).toMatch(/HttpOnly/i);
+    expect(sc).toMatch(/SameSite=Lax/i);
+    expect(sc).toMatch(/Max-Age=600/i);
+    // Signed: the raw state is not the whole value.
+    expect(decodeURIComponent(sc.split(";")[0]?.split("=").slice(1).join("=") ?? "")).not.toBe(
+      s.state,
+    );
+    const code = e.fake.approve(s.requestUri);
+    const res = await callback(e, { code, state: s.state, iss: ISS }, s.browser);
+    expect(res.headers.get("location")).toBe(DONE);
+    const cleared = res.headers.getSetCookie().find((c) => c.includes("claude_billing_state"));
+    expect(cleared).toMatch(/Max-Age=0/i);
+  });
+
+  it("callback from a different user's session is rejected without consuming state", async () => {
+    const e = await env();
+    const attacker = await e.signIn();
+    const victim = await e.signIn();
+    const s = await startLink(e, attacker);
+    const code = e.fake.approve(s.requestUri);
+    // Victim's browser, even carrying the state cookie, must not complete it.
+    const victimBrowser = withCookies(victim, s.setCookies);
+    const res = await callback(e, { code, state: s.state, iss: ISS }, victimBrowser);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`${OOPS}?error=LINK_STATE_INVALID`);
+    expect(calls(e, "token.code")).toHaveLength(0);
+    expect((await row(e, await userId(e, attacker))).status).toBe("not_linked");
+    expect(await row(e, await userId(e, victim))).toBeNull();
+
+    // No session at all (only the state cookie) is rejected too.
+    const anon = withCookies(new Headers(), s.setCookies);
+    const res2 = await callback(e, { code, state: s.state, iss: ISS }, anon);
+    expect(res2.headers.get("location")).toBe(`${OOPS}?error=LINK_STATE_INVALID`);
+    expect(calls(e, "token.code")).toHaveLength(0);
+
+    // State was not consumed: the real browser still completes.
+    const ok = await callback(e, { code, state: s.state, iss: ISS }, s.browser);
+    expect(ok.headers.get("location")).toBe(DONE);
+  });
+
+  it("callback without the state cookie (fresh browser) is rejected", async () => {
+    const e = await env();
+    const headers = await e.signIn();
+    const s = await startLink(e, headers);
+    const code = e.fake.approve(s.requestUri);
+    // Same user's session, but not the browser that started the flow.
+    const res = await callback(e, { code, state: s.state, iss: ISS }, headers);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`${OOPS}?error=LINK_STATE_INVALID`);
+    // A state cookie for another flow does not match either.
+    const other = await startLink(e, headers);
+    const res2 = await callback(e, { code, state: s.state, iss: ISS }, other.browser);
+    expect(res2.headers.get("location")).toBe(`${OOPS}?error=LINK_STATE_INVALID`);
+    expect(calls(e, "token.code")).toHaveLength(0);
+    expect((await row(e, await userId(e, headers))).status).toBe("not_linked");
+  });
+
+  it.each<Db>(["memory", "sqlite"])(
+    "two approved callbacks racing link exactly once and revoke the loser (%s)",
+    async (db) => {
+      const onLinked = vi.fn();
+      const e = await env({ hooks: { onLinked } }, db);
+      const headers = await e.signIn();
+      const a = await startLink(e, headers);
+      const b = await startLink(e, headers); // a second /link while one is pending is allowed
+      const codeA = e.fake.approve(a.requestUri);
+      const codeB = e.fake.approve(b.requestUri);
+      const [ra, rb] = await Promise.all([
+        callback(e, { code: codeA, state: a.state, iss: ISS }, a.browser),
+        callback(e, { code: codeB, state: b.state, iss: ISS }, b.browser),
+      ]);
+      const locations = [ra.headers.get("location"), rb.headers.get("location")].sort();
+      expect(locations).toEqual([DONE, `${OOPS}?error=ALREADY_LINKED`].sort());
+      // Both exchanged (the race path), so Anthropic holds two connections.
+      expect(calls(e, "token.code")).toHaveLength(2);
+      const conns = [...e.fake.state.connections.values()];
+      expect(conns).toHaveLength(2);
+      const live = conns.filter((c) => !c.revoked);
+      expect(live).toHaveLength(1);
+      const r = await row(e, await userId(e, headers));
+      expect(r.status).toBe("linked");
+      expect(r.connectionId).toBe(live[0]?.id);
+      expect(onLinked).toHaveBeenCalledTimes(1);
+    },
+  );
 });

@@ -226,6 +226,36 @@ describe("fake Anthropic OAuth flow", () => {
     void post;
   });
 
+  it("billing gate: not billable is 403 and spend limit is 402 with details.error_code", async () => {
+    const { fake, opTok, profile } = await setup();
+    const bill = () =>
+      fake.fetch(`${O}/v1/messages`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${opTok.access_token}`,
+          "anthropic-version": "2023-06-01",
+          "anthropic-beta": "user-profiles-billing-2026-10-01",
+          "anthropic-user-profile-id": profile.id,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          billing_policy: { type: "billing_policy", bill_to: "user_profile" },
+        }),
+      });
+    expect((await bill()).status).toBe(200);
+    fake.state.notBillable.add(profile.id);
+    const nb = await bill();
+    expect(nb.status).toBe(403);
+    expect((await nb.json()).error.details.error_code).toBe("user_profile_not_billable");
+    fake.state.notBillable.delete(profile.id);
+    fake.state.spendLimitReached = true;
+    const sl = await bill();
+    expect(sl.status).toBe(402);
+    expect((await sl.json()).error.details.error_code).toBe(
+      "linked_organization_spend_limit_reached",
+    );
+  });
+
   it("rejects assertion replay and wrong audience", async () => {
     const { post } = await setup();
     const wrong = await post("/v1/oauth/revoke", { token: "x" }, "https://other.example");

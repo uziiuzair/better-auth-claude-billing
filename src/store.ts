@@ -57,6 +57,9 @@ export interface StoreCtx {
   };
 }
 
+/** A where clause for `claudeBillingLink` (the adapter's own shape). */
+export type LinkWhere = Parameters<StoreCtx["context"]["adapter"]["updateMany"]>[0]["where"];
+
 export function findLink(ctx: StoreCtx, referenceId: string): Promise<LinkRow | null> {
   return ctx.context.adapter.findOne<LinkRow>({
     model: LINK_MODEL,
@@ -220,22 +223,47 @@ export function markUnlinked(
  * Like `markUnlinked`, but only if the row still holds a connection (`linked`,
  * `suspended` or `needs_relink`). Returns `true`
  * for the one caller that made the transition (so a hook fires once).
+ * `where` adds conditions (e.g. "still our refresh lock"); `update` adds fields.
  */
 export async function transitionUnlinked(
   ctx: StoreCtx,
   id: string,
   reason: string,
-  opts: { status?: Exclude<LinkStatus, "linked">; at?: Date } = {},
+  opts: {
+    status?: Exclude<LinkStatus, "linked">;
+    at?: Date;
+    where?: LinkWhere;
+    update?: Partial<Pick<LinkRow, "refreshLockUntil">>;
+  } = {},
 ): Promise<boolean> {
   const count = await ctx.context.adapter.updateMany({
     model: LINK_MODEL,
     where: [
       { field: "id", value: id },
       { field: "status", operator: "in", value: ["linked", "suspended", "needs_relink"] },
+      ...(opts.where ?? []),
     ],
-    update: { ...unlinkedFields(reason, opts), updatedAt: new Date() },
+    update: { ...unlinkedFields(reason, opts), ...opts.update, updatedAt: new Date() },
   });
   return count === 1;
+}
+
+/**
+ * Write new tokens (encrypted) and extra fields only where `where` (beyond the
+ * row id) still holds. Returns the number of rows changed (0 or 1).
+ */
+export async function updateTokensWhere(
+  ctx: StoreCtx,
+  id: string,
+  where: LinkWhere,
+  tokens: TokenWrite,
+  extra: Partial<Pick<LinkRow, "refreshLockUntil">> = {},
+): Promise<number> {
+  return ctx.context.adapter.updateMany({
+    model: LINK_MODEL,
+    where: [{ field: "id", value: id }, ...where],
+    update: { ...(await encryptTokens(ctx, tokens)), ...extra, updatedAt: new Date() },
+  });
 }
 
 /** Write new tokens (encrypted) and any extra fields, e.g. `refreshLockUntil`. */

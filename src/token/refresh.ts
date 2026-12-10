@@ -30,9 +30,10 @@ import {
   findLink,
   LINK_MODEL,
   type LinkRow,
+  type LinkWhere,
   type StoreCtx,
   transitionUnlinked,
-  updateTokens,
+  updateTokensWhere,
 } from "../store";
 
 /** A cached access token is served while it has more than this left. */
@@ -45,6 +46,8 @@ export const LOCK_WAIT_MAX_MS = 10_000;
 export const BREAKER_CAP_MS = 60_000;
 /** Anthropic accepts one repeat of a refresh token within this long of its first use. */
 export const REFRESH_REPEAT_GRACE_MS = 30_000;
+/** We repeat a refresh token only this soon after its first send (5 s under the grace). */
+export const REFRESH_REPEAT_WINDOW_MS = 25_000;
 /** A refresh token is sent at most this many times (the first send and one repeat). */
 const MAX_SENDS = 2;
 const POLL_START_MS = 50;
@@ -184,20 +187,19 @@ export function assertTokenModeAdapter(ctx: { context: { adapter: unknown } }): 
 }
 
 /**
- * Release the lock unless another holder has taken it since. A later lease
- * always ends after ours (it can only be taken once ours has run out), so
- * `<= ours` matches our lease and never a newer one. (Date equality is not
- * reliable across adapters.)
+ * "The lock is still our lease": `refreshLockUntil` equals `lease`. Written
+ * as `>= lease AND <= lease` because a plain `eq` on a date does not match on
+ * every adapter (the memory adapter compares Date objects by identity). Dates
+ * are stored to the millisecond, so the range holds exactly one value. A newer
+ * holder's lease is always later than ours (it can only take the lock once
+ * ours has run out, and sets `now + 30 s`), and a release sets epoch 0, so
+ * neither matches.
  */
-async function releaseLock(ctx: StoreCtx, id: string, leaseUntil: number) {
-  await ctx.context.adapter.updateMany({
-    model: LINK_MODEL,
-    where: [
-      { field: "id", value: id },
-      { field: "refreshLockUntil", operator: "lte", value: new Date(leaseUntil) },
-    ],
-    update: { refreshLockUntil: new Date(0) },
-  });
+function leaseIs(lease: number): LinkWhere {
+  return [
+    { field: "refreshLockUntil", operator: "gte", value: new Date(lease) },
+    { field: "refreshLockUntil", operator: "lte", value: new Date(lease) },
+  ];
 }
 
 // ---- helpers -------------------------------------------------------------------
@@ -298,22 +300,73 @@ async function refreshUnderLock(
   id: string,
   leaseUntil: number,
 ): Promise<AccessToken> {
-  let released = false;
+  let lease = leaseUntil;
+  let held = true;
+  const whileHeld = (): LinkWhere => [{ field: "id", value: id }, ...leaseIs(lease)];
+
+  /** Give the lock back, only if it is still our lease. */
   const release = async () => {
-    if (released) return;
-    released = true;
-    await releaseLock(ctx, id, leaseUntil);
+    if (!held) return;
+    held = false;
+    await ctx.context.adapter.updateMany({
+      model: LINK_MODEL,
+      where: whileHeld(),
+      update: { refreshLockUntil: new Date(0) },
+    });
   };
 
-  /** needs_relink, tokens cleared, `onRefreshFailed` once. */
-  const relink = async (row: LinkRow, reason: string): Promise<never> => {
-    unconfirmedMap(opts).delete(id);
+  /**
+   * Extend our lease to `now + 30 s` right before a send, so it cannot run out
+   * while the call is in flight (the read timeout is 12 s). `false`: the lease
+   * is gone (another holder, or the row was reset): do not send.
+   */
+  const renew = async (): Promise<boolean> => {
+    if (!held) return false;
+    const now = opts._now();
+    const count = await ctx.context.adapter.updateMany({
+      model: LINK_MODEL,
+      where: whileHeld(),
+      update: { refreshLockUntil: new Date(now + REFRESH_LOCK_LEASE_MS) },
+    });
+    if (count !== 1) {
+      held = false;
+      return false;
+    }
+    lease = now + REFRESH_LOCK_LEASE_MS;
+    return true;
+  };
+
+  const lostLock = () =>
+    new ClaudeBillingError("ANTHROPIC_UNAVAILABLE", {
+      message: "Another refresh of this customer's Claude token took over; try again shortly",
+    });
+
+  /** Never send this refresh token again from this instance. */
+  const burn = (cipher: string, firstSentAt: number) =>
+    unconfirmedMap(opts).set(id, { refreshToken: cipher, firstSentAt, sends: MAX_SENDS });
+
+  /**
+   * needs_relink, tokens cleared and the lock released in one update that only
+   * applies while we hold the lock; then `onRefreshFailed` once.
+   */
+  const relink = async (
+    row: LinkRow & { refreshToken: string },
+    reason: string,
+    firstSentAt: number,
+  ): Promise<never> => {
     const changed = await transitionUnlinked(ctx, id, reason, {
       status: "needs_relink",
       at: new Date(opts._now()),
+      where: leaseIs(lease),
+      update: { refreshLockUntil: new Date(0) },
     });
-    await release();
-    if (changed) await fireRefreshFailed(ctx, opts, { referenceId: row.referenceId, reason });
+    if (!changed) {
+      burn(row.refreshToken, firstSentAt);
+      throw lostLock();
+    }
+    held = false;
+    unconfirmedMap(opts).delete(id);
+    await fireRefreshFailed(ctx, opts, { referenceId: row.referenceId, reason });
     throw new ClaudeBillingError("NEEDS_RELINK");
   };
 
@@ -322,8 +375,10 @@ async function refreshUnderLock(
    * so ask for the profile's status: still connected -> `suspended` (keep the
    * refresh token); anything else, or no answer -> `needs_relink`.
    */
-  const invalidGrant = async (row: LinkRow): Promise<never> => {
-    unconfirmedMap(opts).delete(id);
+  const invalidGrant = async (
+    row: LinkRow & { refreshToken: string },
+    firstSentAt: number,
+  ): Promise<never> => {
     let status: string | undefined;
     try {
       const operatorToken = await getOperatorToken(ctx, opts);
@@ -331,13 +386,11 @@ async function refreshUnderLock(
     } catch {
       status = undefined;
     }
-    if (status !== "connected") return relink(row, REFRESH_FAILED_REASONS.invalidGrant);
+    if (status !== "connected")
+      return relink(row, REFRESH_FAILED_REASONS.invalidGrant, firstSentAt);
     const count = await ctx.context.adapter.updateMany({
       model: LINK_MODEL,
-      where: [
-        { field: "id", value: id },
-        { field: "status", value: "linked" },
-      ],
+      where: [...whileHeld(), { field: "status", value: "linked" }],
       update: {
         status: "suspended",
         accessToken: null,
@@ -346,13 +399,16 @@ async function refreshUnderLock(
         updatedAt: new Date(),
       },
     });
-    released = true;
-    if (count === 1) {
-      await fireRefreshFailed(ctx, opts, {
-        referenceId: row.referenceId,
-        reason: REFRESH_FAILED_REASONS.suspended,
-      });
+    if (count !== 1) {
+      burn(row.refreshToken, firstSentAt);
+      throw lostLock();
     }
+    held = false;
+    unconfirmedMap(opts).delete(id);
+    await fireRefreshFailed(ctx, opts, {
+      referenceId: row.referenceId,
+      reason: REFRESH_FAILED_REASONS.suspended,
+    });
     throw new ClaudeBillingError("NOT_BILLABLE");
   };
 
@@ -364,50 +420,78 @@ async function refreshUnderLock(
 
     const cipher = row.refreshToken;
     const prior = unconfirmedFor(opts, id, cipher);
-    const now = opts._now();
-    if (prior && (prior.sends >= MAX_SENDS || now - prior.firstSentAt > REFRESH_REPEAT_GRACE_MS)) {
+    if (
+      prior &&
+      (prior.sends >= MAX_SENDS || opts._now() - prior.firstSentAt > REFRESH_REPEAT_WINDOW_MS)
+    ) {
       // Sending it again could revoke the link at Anthropic. Never do it.
-      return await relink(row, REFRESH_FAILED_REASONS.unconfirmed);
+      return await relink(row, REFRESH_FAILED_REASONS.unconfirmed, prior.firstSentAt);
     }
-    const firstSentAt = prior?.firstSentAt ?? now;
+    let firstSentAt = prior?.firstSentAt;
     let sends = prior?.sends ?? 0;
+    let sentAt = 0;
     const refreshToken = await decrypt(ctx, cipher);
 
-    const unconfirmedFail = async (): Promise<never> => {
-      unconfirmedMap(opts).set(id, { refreshToken: cipher, firstSentAt, sends });
-      await release();
-      throw new ClaudeBillingError("ANTHROPIC_UNAVAILABLE", {
-        message: "Anthropic did not confirm the Claude token refresh; try again shortly",
+    /** Remember an unconfirmed send (it may be repeated once, inside the window). */
+    const record = () =>
+      unconfirmedMap(opts).set(id, {
+        refreshToken: cipher,
+        firstSentAt: firstSentAt ?? sentAt,
+        sends,
       });
+
+    /** One call to Anthropic; the lease must have just been renewed. */
+    const transmit = (): Promise<RefreshOutcome> => {
+      sentAt = opts._now();
+      firstSentAt ??= sentAt;
+      sends++;
+      return refreshTokens(ctx, opts, refreshToken);
     };
 
-    let out: RefreshOutcome = await refreshTokens(ctx, opts, refreshToken);
-    sends++;
+    // Nothing sent yet if this fails: the token's state is unchanged.
+    if (!(await renew())) throw lostLock();
+    let out = await transmit();
+
     if (out.kind === "maybe_sent") {
       if (sends < MAX_SENDS) {
-        // "Might have worked": resend once, now, inside Anthropic's 30 s repeat window.
+        // "Might have worked": resend once, now, while well inside Anthropic's 30 s grace.
+        if (opts._now() - (firstSentAt as number) > REFRESH_REPEAT_WINDOW_MS) {
+          return await relink(row, REFRESH_FAILED_REASONS.unconfirmed, firstSentAt as number);
+        }
+        if (!(await renew())) {
+          record();
+          throw lostLock();
+        }
         const breaker = openBreaker(opts);
-        const pending = refreshTokens(ctx, opts, refreshToken).catch(
-          (): RefreshOutcome => ({ kind: "unreachable" }),
-        );
+        const pending = transmit().catch((): RefreshOutcome => ({ kind: "unreachable" }));
         breaker.pending = pending;
         out = await pending;
-        sends++;
       }
-      // Anything but a confirmed answer: keep the tokens, the breaker stays open.
-      if (out.kind !== "ok" && out.kind !== "invalid_grant") return await unconfirmedFail();
+      // A 4xx is a confirmed answer: Anthropic is answering, close the breaker.
+      if (out.kind === "config_error") closeBreaker(opts);
+      // Anything but ok / invalid_grant: keep the tokens, remember the send.
+      if (out.kind !== "ok" && out.kind !== "invalid_grant") {
+        record();
+        await release();
+        throw new ClaudeBillingError("ANTHROPIC_UNAVAILABLE", {
+          message: "Anthropic did not confirm the Claude token refresh; try again shortly",
+        });
+      }
     }
 
     switch (out.kind) {
       case "ok": {
         closeBreaker(opts);
         const t = out.tokens;
-        const expiresAt = new Date(now + t.expiresIn * 1000);
+        const expiresAt = new Date(sentAt + t.expiresIn * 1000);
+        let count: number;
         try {
-          // One update: new tokens and the lock released, before anything is returned.
-          await updateTokens(
+          // One update, only while we hold the lock and the row is linked: new
+          // tokens and the lock released, before anything is returned.
+          count = await updateTokensWhere(
             ctx,
             id,
+            [...leaseIs(lease), { field: "status", value: "linked" }],
             {
               accessToken: t.accessToken,
               accessTokenExpiresAt: expiresAt,
@@ -416,7 +500,9 @@ async function refreshUnderLock(
                 ? {
                     refreshToken: t.refreshToken,
                     ...(t.refreshTokenExpiresIn !== undefined
-                      ? { refreshTokenExpiresAt: new Date(now + t.refreshTokenExpiresIn * 1000) }
+                      ? {
+                          refreshTokenExpiresAt: new Date(sentAt + t.refreshTokenExpiresIn * 1000),
+                        }
                       : {}),
                   }
                 : {}),
@@ -425,11 +511,16 @@ async function refreshUnderLock(
           );
         } catch (err) {
           // Rotated at Anthropic but not stored: the old token may only be
-          // repeated inside the 30 s window, and only if not already repeated.
-          unconfirmedMap(opts).set(id, { refreshToken: cipher, firstSentAt, sends });
+          // repeated inside the window, and only if not already repeated.
+          record();
           throw err;
         }
-        released = true;
+        if (count !== 1) {
+          // Lost the lock (or the row changed): never overwrite. Same rule.
+          record();
+          throw lostLock();
+        }
+        held = false;
         unconfirmedMap(opts).delete(id);
         return { accessToken: t.accessToken, expiresAt };
       }
@@ -447,10 +538,10 @@ async function refreshUnderLock(
         });
       case "timeout_no_answer":
         // No answer: it may have rotated. Never resend; the customer links again.
-        return await relink(row, REFRESH_FAILED_REASONS.timeout);
+        return await relink(row, REFRESH_FAILED_REASONS.timeout, firstSentAt as number);
       case "invalid_grant":
         closeBreaker(opts);
-        return await invalidGrant(row);
+        return await invalidGrant(row, firstSentAt as number);
     }
   } finally {
     await release().catch(() => undefined);

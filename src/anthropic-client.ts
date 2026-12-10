@@ -186,12 +186,18 @@ export async function createBilledAnthropic(
     let token: string;
     if (asCustomer) {
       // Set by our own middleware, innermost in the chain (not by the caller).
+      // Never refresh here: the SDK retries errors thrown from `fetch`.
       const set = headers.get(BEARER_SET) === "1";
       headers.delete(BEARER_SET);
       const fromMiddleware = set
         ? headers.get("authorization")?.replace(/^Bearer /, "")
         : undefined;
-      token = fromMiddleware || (await getAccessToken(ctx, opts, referenceId)).accessToken;
+      if (!fromMiddleware) {
+        throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
+          message: "A customer-billed request did not pass through the plugin's middleware",
+        });
+      }
+      token = fromMiddleware;
     } else {
       token = await getOperatorToken(ctx, opts);
     }

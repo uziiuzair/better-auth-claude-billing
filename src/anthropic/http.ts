@@ -22,8 +22,11 @@ export const SCOPE = "billing:attribution";
 export const OFFLINE_SCOPE = "offline_access";
 export const CLIENT_ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 export const JWT_BEARER_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer";
-/** Read timeout for the refresh call. Hitting it means "no answer": do not resend. */
-export const REFRESH_READ_TIMEOUT_MS = 30_000;
+/**
+ * Read timeout for the refresh call. Hitting it means "no answer": do not
+ * resend. Well under the 30 s refresh-lock lease, so a send never outlives it.
+ */
+export const REFRESH_READ_TIMEOUT_MS = 12_000;
 
 const UNREACHABLE_CODES = new Set([
   "ECONNREFUSED",

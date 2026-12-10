@@ -363,12 +363,12 @@ describe("refreshTokens", () => {
     });
   });
 
-  it("passes a 30 s read-timeout signal to fetch", async () => {
-    expect(REFRESH_READ_TIMEOUT_MS).toBe(30_000);
+  it("passes a 12 s read-timeout signal to fetch (well inside the 30 s refresh lock lease)", async () => {
+    expect(REFRESH_READ_TIMEOUT_MS).toBe(12_000);
     const { env, refresh } = await linked();
     const spy = vi.spyOn(AbortSignal, "timeout");
     await refreshTokens(env.ctx, env.opts, refresh);
-    expect(spy).toHaveBeenCalledWith(30_000);
+    expect(spy).toHaveBeenCalledWith(12_000);
   });
 
   it("unreachable (connection refused) -> unreachable", async () => {

@@ -21,23 +21,29 @@ export async function makeAuth(
   authOptions: { basePath?: string } = {},
 ) {
   const fake = createFakeAnthropic();
-  const plugin = claudeBilling({
-    ...validTestOptions,
-    fetch: fake.fetch,
-    authHost: FAKE_ORIGIN,
-    apiHost: FAKE_ORIGIN,
-    _now: fake.now,
-    ...opts,
-  });
+  const database = db === "sqlite" ? new Database(":memory:") : memoryAdapter(memoryTables());
   const isOrg = opts.customer === "organization";
-  const auth = betterAuth({
-    baseURL: "http://localhost:3000",
-    ...authOptions,
-    secret: "test-secret-test-secret-test-secret-1234",
-    database: db === "sqlite" ? new Database(":memory:") : memoryAdapter(memoryTables()),
-    emailAndPassword: { enabled: true },
-    plugins: isOrg ? [organization(), plugin] : [plugin],
-  });
+  /** A Better Auth instance with its own plugin instance (own caches, breaker). */
+  const instance = (extra: Partial<ClaudeBillingOptions> = {}) => {
+    const plugin = claudeBilling({
+      ...validTestOptions,
+      fetch: fake.fetch,
+      authHost: FAKE_ORIGIN,
+      apiHost: FAKE_ORIGIN,
+      _now: fake.now,
+      ...opts,
+      ...extra,
+    });
+    return betterAuth({
+      baseURL: "http://localhost:3000",
+      ...authOptions,
+      secret: "test-secret-test-secret-test-secret-1234",
+      database,
+      emailAndPassword: { enabled: true },
+      plugins: isOrg ? [organization(), plugin] : [plugin],
+    });
+  };
+  const auth = instance();
   if (db === "sqlite") {
     const { runMigrations } = await getMigrations(auth.options);
     await runMigrations();
@@ -62,7 +68,14 @@ export async function makeAuth(
     return new Headers({ cookie });
   }
 
-  return { auth, fake, signIn, clock: { now: fake.now, advance: fake.advance } };
+  return {
+    auth,
+    fake,
+    signIn,
+    clock: { now: fake.now, advance: fake.advance },
+    /** A second server on the same database and fake (another process, in effect). */
+    twin: instance,
+  };
 }
 
 function memoryTables() {

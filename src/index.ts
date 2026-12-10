@@ -5,18 +5,25 @@ import { identityEndpoints } from "./identity/routes";
 import { type ClaudeBillingOptions, resolveOptions } from "./options";
 import { linkEndpoints } from "./routes/link";
 import { manageEndpoints } from "./routes/manage";
+import { tokenEndpoints } from "./routes/token";
 import { claudeBillingSchema } from "./schema";
+import { assertTokenModeAdapter } from "./token/refresh";
 
 export const claudeBilling = (options: ClaudeBillingOptions) => {
   const opts = resolveOptions(options);
   const plugin = {
     id: "claudeBilling",
     schema: claudeBillingSchema,
+    init(context) {
+      // The refresh lock is a conditional updateMany; fail at startup, not on first refresh.
+      if (opts.tokenMode) assertTokenModeAdapter({ context });
+    },
     endpoints: {
       ...identityEndpoints(opts),
       ...linkEndpoints(opts),
       ...manageEndpoints(opts),
       ...billingEndpoints(opts),
+      ...tokenEndpoints(opts),
     },
     $ERROR_CODES: CLAUDE_BILLING_ERROR_CODES,
   } satisfies BetterAuthPlugin;
@@ -31,3 +38,4 @@ export { CLAUDE_BILLING_ERROR_CODES, ClaudeBillingError, toAPIError } from "./er
 export type { ClaudeBillingOptions, ResolvedOptions } from "./options";
 export { resolveOptions } from "./options";
 export { claudeBillingSchema } from "./schema";
+export type { AccessToken } from "./token/refresh";

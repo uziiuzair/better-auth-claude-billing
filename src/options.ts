@@ -67,6 +67,11 @@ export interface ClaudeBillingOptions {
    * @internal
    */
   _now?: () => number;
+  /**
+   * Sleep override for tests (token-mode lock waiters). Default `setTimeout`.
+   * @internal
+   */
+  _sleep?: (ms: number) => Promise<void>;
 }
 
 export interface ResolvedOptions
@@ -80,6 +85,7 @@ export interface ResolvedOptions
     | "authHost"
     | "apiHost"
     | "_now"
+    | "_sleep"
   > {
   customer: "user" | "organization";
   tokenMode: boolean;
@@ -90,6 +96,8 @@ export interface ResolvedOptions
   apiHost: string;
   /** @internal */
   _now: () => number;
+  /** @internal */
+  _sleep: (ms: number) => Promise<void>;
 }
 
 const PREFIXES = [
@@ -140,6 +148,7 @@ export function resolveOptions(o: ClaudeBillingOptions): ResolvedOptions {
     authHost: o.authHost ?? "https://auth.claude.com",
     apiHost: o.apiHost ?? "https://api.anthropic.com",
     _now: o._now ?? Date.now,
+    _sleep: o._sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
   };
 }
 

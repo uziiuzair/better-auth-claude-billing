@@ -1,0 +1,43 @@
+{
+  "name": "better-auth-claude-billing",
+  "version": "0.0.0",
+  "description": "Better Auth plugin for Claude Platform linked billing",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./anthropic": "./src/anthropic-client.ts"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "lint": "biome check .",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@anthropic-ai/sdk": "*",
+    "better-auth": "^1.7.0"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/sdk": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^26.6.11",
+    "better-auth": "^1.7.30",
+    "tsdown": "^0.23.9",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "jose": "^6.3.1"
+  }
+}

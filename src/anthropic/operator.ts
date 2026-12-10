@@ -58,6 +58,16 @@ export function getOperatorToken(ctx: AnthropicCtx, opts: ResolvedOptions): Prom
   return p;
 }
 
+/**
+ * Drop the cached operator token (e.g. after Anthropic answered 401), so the
+ * next `getOperatorToken` mints a new one. With `token`, only if that is still
+ * the cached one, so a token minted meanwhile is kept.
+ */
+export function invalidateOperatorToken(opts: ResolvedOptions, token?: string): void {
+  const c = cache.get(opts);
+  if (c && (token === undefined || c.token === token)) cache.delete(opts);
+}
+
 /** `POST /v1/user_profiles`. Each call creates a new profile: call once per customer. */
 export async function createUserProfile(
   ctx: AnthropicCtx,

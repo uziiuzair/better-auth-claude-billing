@@ -16,6 +16,8 @@ export type AnthropicCtx = IdentityCtx;
 
 export const ANTHROPIC_VERSION = "2026-10-21";
 export const PROFILES_BETA = "user-profiles-search-2026-08-30";
+/** Beta header for requests billed to a linked user profile. */
+export const BILLING_BETA = "user-profiles-billing-2026-10-01";
 export const SCOPE = "billing:attribution";
 export const OFFLINE_SCOPE = "offline_access";
 export const CLIENT_ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";

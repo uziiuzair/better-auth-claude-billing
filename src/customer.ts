@@ -7,7 +7,7 @@ import { ClaudeBillingError } from "./errors";
 import type { ClaudeBillingAction, ResolvedOptions } from "./options";
 import type { Customer } from "./store";
 
-export type CustomerAction = Exclude<ClaudeBillingAction, "bill">;
+export type CustomerAction = ClaudeBillingAction;
 
 /** The slice of an endpoint context with a session (after `sessionMiddleware`). */
 export interface SessionCtx {

@@ -27,7 +27,7 @@ interface UnlinkBody {
 }
 
 /** Minimal Standard Schema: optional `referenceId`, and (query only) boolean `refresh`. */
-function schema<T>(withRefresh: boolean) {
+export function schema<T>(withRefresh: boolean) {
   return {
     "~standard": {
       version: 1 as const,
@@ -70,11 +70,11 @@ const view = (r: LinkRow | null) => ({
   unlinkReason: r?.unlinkReason ?? null,
 });
 
-interface HookCtx {
+export interface HookCtx {
   context: { logger: { error: (m: string) => void } };
 }
 
-async function fireUnlinked(
+export async function fireUnlinked(
   ctx: HookCtx,
   opts: ResolvedOptions,
   referenceId: string,

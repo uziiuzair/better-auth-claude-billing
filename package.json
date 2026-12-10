@@ -31,8 +31,10 @@
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.18.0",
     "@biomejs/biome": "^2.6.10",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.11",
     "better-auth": "^1.7.30",
+    "better-sqlite3": "^13.2.0",
     "tsdown": "^0.23.9",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

@@ -1,0 +1,75 @@
+import { betterAuth } from "better-auth";
+import { memoryAdapter } from "better-auth/adapters/memory";
+import { getMigrations } from "better-auth/db/migration";
+import { organization } from "better-auth/plugins/organization";
+import Database from "better-sqlite3";
+import { claudeBilling } from "../../src/index";
+import type { ClaudeBillingOptions } from "../../src/options";
+import { createFakeAnthropic, FAKE_DEFAULTS, FAKE_ORIGIN } from "./fake-anthropic";
+
+export const validTestOptions: ClaudeBillingOptions = {
+  clientId: "clid_abc",
+  organizationId: FAKE_DEFAULTS.organizationId,
+  federationRuleId: FAKE_DEFAULTS.federationRuleId,
+  clientAssertionAudience: FAKE_DEFAULTS.clientAssertionAudience,
+  federationAudience: FAKE_DEFAULTS.federationAudience,
+};
+
+export async function makeAuth(
+  opts: Partial<ClaudeBillingOptions> = {},
+  db: "memory" | "sqlite" = "memory",
+) {
+  const fake = createFakeAnthropic();
+  const plugin = claudeBilling({
+    ...validTestOptions,
+    fetch: fake.fetch,
+    authHost: FAKE_ORIGIN,
+    apiHost: FAKE_ORIGIN,
+    _now: fake.now,
+    ...opts,
+  });
+  const isOrg = opts.customer === "organization";
+  const auth = betterAuth({
+    baseURL: "http://localhost:3000",
+    secret: "test-secret-test-secret-test-secret-1234",
+    database: db === "sqlite" ? new Database(":memory:") : memoryAdapter(memoryTables()),
+    emailAndPassword: { enabled: true },
+    plugins: isOrg ? [organization(), plugin] : [plugin],
+  });
+  if (db === "sqlite") {
+    const { runMigrations } = await getMigrations(auth.options);
+    await runMigrations();
+  }
+
+  let n = 0;
+  async function signIn(email = `user${++n}@example.com`) {
+    const password = "password-1234567";
+    await auth.api.signUpEmail({ body: { email, password, name: email.split("@")[0] as string } });
+    const res = await auth.api.signInEmail({
+      body: { email, password },
+      returnHeaders: true,
+    });
+    const cookie = res.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+    return new Headers({ cookie });
+  }
+
+  return { auth, fake, signIn, clock: { now: fake.now, advance: fake.advance } };
+}
+
+function memoryTables() {
+  const names = [
+    "user",
+    "session",
+    "account",
+    "verification",
+    "organization",
+    "member",
+    "invitation",
+    "claudeBillingLink",
+    "claudeBillingKey",
+  ];
+  return Object.fromEntries(names.map((n) => [n, []]));
+}

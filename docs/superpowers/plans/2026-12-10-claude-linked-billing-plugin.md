@@ -306,3 +306,26 @@ test/
 - [ ] **Step 5: Live smoke test** `test/live.smoke.test.ts`, skipped unless `CLAUDE_BILLING_LIVE=1`; prints the authorize URL, waits for a pasted callback URL, sends one 1-token `/v1/messages` billed to the profile. Run by hand only.
 - [ ] **Step 6: Run** `pnpm build && pnpm test && pnpm typecheck && pnpm lint && npm pack --dry-run` — all PASS; tarball lists `dist/index.js`, `dist/client.js`, `dist/anthropic-client.js`, `README.md`, `LICENSE`.
 - [ ] **Step 7: Commit** `feat: client plugin, README and package build`
+
+---
+
+### Task 10: Playground (end-to-end test environment)
+
+Added at the founder's request: a local environment where the controller can drive the whole flow in a real browser, not only through unit tests.
+
+**Files:**
+- Create: `playground/server.ts`, `playground/fake-anthropic-server.ts`, `playground/public/index.html`, `playground/README.md`
+- Modify: `package.json` (scripts `playground`, `playground:fake`), `test/helpers/fake-anthropic.ts` only if it needs an HTML approve page
+
+**Interfaces:**
+- Consumes: `createFakeAnthropic()` (Task 2; it is a `(req: Request) => Promise<Response>` handler, so it can be served over HTTP), `claudeBilling`, `claudeBillingClient`, `createBilledAnthropic`.
+- Produces:
+  - `pnpm playground:fake` serves the fake on `http://localhost:4010` (both `authHost` and `apiHost`). `GET /oauth/authorize` renders an HTML page with Approve and Deny buttons that redirect to the `redirect_uri` with `code,state,iss` or `error=access_denied`. Its JWKS source is fetched over HTTP from the playground's `/api/auth/claude-billing/jwks` (mirrors Anthropic's `explicit_url` mode). Admin routes: `POST /_fake/revoke/:connectionId`, `POST /_fake/advance/:ms`, `GET /_fake/state`.
+  - `pnpm playground` serves a Better Auth app on `http://localhost:3000` (Node, SQLite file in `playground/.data/`, git-ignored; email+password sign-up; `tokenMode: true`; `authHost`/`apiHost` = fake). On boot it calls `claudeBillingSetup` and, in playground only, sets `_now` offset so the new key is active immediately.
+  - `index.html` (no build step, uses the client plugin via an ESM import of `dist/client.js`): sign up/in, Link, Status (with refresh), Unlink, "Send billed message" (operator mode via `createBilledAnthropic`), "Get access token" (token mode). Shows JSON results.
+  - The fake's `/v1/messages` returns a canned assistant message.
+
+- [ ] **Step 1: Write failing test** `test/playground.test.ts`: boots both servers on random ports, then with plain `fetch` + cookie jar: sign up → POST link → GET the authorize page → follow Approve link → callback 302 → status `linked` → billed message 200 → unlink → billed message gives `NOT_LINKED`.
+- [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** **Step 4: Run** — PASS.
+- [ ] **Step 5: Manual check by controller**: start both servers, drive the UI in Chrome (sign up, link, approve, status, send message, unlink), record a GIF.
+- [ ] **Step 6: Commit** `feat: playground with fake Anthropic for end-to-end testing`

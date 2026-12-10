@@ -1,7 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBilledAnthropic } from "../src/anthropic-client";
-import { handleClaudeBillingError } from "../src/index";
+import { ClaudeBillingError, handleClaudeBillingError } from "../src/index";
+import { FAKE_ORIGIN } from "./helpers/fake-anthropic";
 import {
   BASE,
   callback,
@@ -210,6 +211,60 @@ describe("createBilledAnthropic", () => {
     expect(call?.headers["anthropic-user-profile-id"]).toBe(r.userProfileId);
     expect(call?.body.billing_policy).toEqual(POLICY);
     expect(call?.body.model).toBe("claude-fake");
+  });
+
+  it("unsupported endpoints are refused before any token or network call", async () => {
+    const { e, uid } = await linked();
+    const client = await createBilledAnthropic(e.auth, { referenceId: uid });
+    const sent = e.fake.calls.length;
+    const minted = calls(e, "operator").length;
+    const refused = async (p: Promise<unknown>) => {
+      const err = await p.then(
+        () => undefined,
+        (x) => x,
+      );
+      // Thrown as-is (not wrapped or retried by the SDK).
+      expect(err).toBeInstanceOf(ClaudeBillingError);
+      expect(err).toMatchObject({ code: "NOT_BILLABLE" });
+      expect(String(err.message)).toMatch(/not supported by linked billing/);
+    };
+    await refused(
+      client.messages.batches.create({
+        requests: [
+          {
+            custom_id: "a",
+            params: { model: "claude-fake", max_tokens: 1, messages: [] },
+          },
+        ],
+      }),
+    );
+    await refused(client.post("/v1/complete", { body: { model: "claude-fake", prompt: "hi" } }));
+    await refused(client.post("/v1/messages/", { body: { model: "claude-fake" } }));
+    await refused(client.get("/v1/files"));
+    expect(e.fake.calls.length).toBe(sent);
+    expect(calls(e, "operator")).toHaveLength(minted);
+  });
+
+  it("works under an apiHost with a path prefix and forces anthropic-version", async () => {
+    const prefix = "/proxy";
+    let fetchImpl: typeof fetch = () => Promise.reject(new Error("unset"));
+    const stripping: typeof fetch = (input, init) => {
+      const u = new URL(input instanceof Request ? input.url : String(input));
+      if (u.pathname.startsWith(prefix)) u.pathname = u.pathname.slice(prefix.length);
+      return fetchImpl(u, init);
+    };
+    const e = await env({ apiHost: `${FAKE_ORIGIN}${prefix}/`, fetch: stripping });
+    fetchImpl = e.fake.fetch;
+    const headers = await e.signIn();
+    await fullLink(e, headers);
+    const client = await createBilledAnthropic(e.auth, { headers });
+    await client.messages.create(
+      { model: "claude-fake", max_tokens: 1, messages: [{ role: "user", content: "hi" }] },
+      { headers: { "anthropic-version": "1999-01-01" } },
+    );
+    const call = lastMessage(e);
+    expect(call?.body.billing_policy).toEqual(POLICY);
+    expect(call?.headers["anthropic-version"]).toBe("2026-10-21");
   });
 
   it("keeps caller betas, injects into count_tokens, not into other paths", async () => {

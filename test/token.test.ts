@@ -1129,6 +1129,69 @@ describe("secret rotation", () => {
 
 // ---- final review: I5 / I4 / suspended send state -----------------------------
 
+describe("refresh token expiry", () => {
+  const YEAR_MS = 365 * 24 * 3600_000;
+
+  it("a refresh token past its 1-year expiry → needs_relink (refresh_token_expired), nothing sent, not suspended", async () => {
+    const onRefreshFailed = vi.fn();
+    const { e, uid } = await tokenEnv("memory", { hooks: { onRefreshFailed } });
+    // The connection outlives the refresh token at Anthropic.
+    e.clock.advance(YEAR_MS + 1_000);
+    expect(await codeOf(get(e, uid))).toBe("NEEDS_RELINK");
+    expect(refreshes(e)).toHaveLength(0);
+    const r = await row(e, uid);
+    expect(r.status).toBe("needs_relink");
+    expect(r.unlinkReason).toBe("refresh_token_expired");
+    expect(r.refreshToken).toBeNull();
+    expect(onRefreshFailed).toHaveBeenCalledTimes(1);
+    expect(onRefreshFailed.mock.calls[0]?.[0]).toMatchObject({
+      referenceId: uid,
+      reason: "refresh_token_expired",
+    });
+  });
+
+  it("invalid_grant once the stored expiry has passed skips the suspension check", async () => {
+    const { e, uid } = await hookedEnv("memory", (n, env) => {
+      // The expiry passes while the refresh is on the wire.
+      if (n === 1) env.clock.advance(20_000);
+    });
+    e.clock.advance(EXPIRE_MS);
+    const r0 = await row(e, uid);
+    await setRow(e, r0.id, { refreshTokenExpiresAt: new Date(e.clock.now() + 10_000) });
+    e.fake.fail("token.refresh", json400("invalid_grant"));
+    expect(await codeOf(get(e, uid))).toBe("NEEDS_RELINK");
+    expect(calls(e, "profiles.get")).toHaveLength(0);
+    const r = await row(e, uid);
+    expect(r.status).toBe("needs_relink");
+    expect(r.unlinkReason).toBe("refresh_token_expired");
+  });
+});
+
+describe("suspended send state", () => {
+  it("suspended after a resend keeps the send record (the first send may have rotated the token)", async () => {
+    const { e, uid } = await tokenEnv("memory");
+    e.clock.advance(EXPIRE_MS);
+    e.fake.fail("token.refresh", new Response("upstream", { status: 502 }));
+    e.fake.fail("token.refresh", json400("invalid_grant"));
+    expect(await codeOf(get(e, uid))).toBe("NOT_BILLABLE");
+    const r = await row(e, uid);
+    expect(r.status).toBe("suspended");
+    expect(r.refreshSends).toBe(2);
+    expect(r.refreshFirstSentAt).not.toBeNull();
+  });
+
+  it("suspended on the first send restores the prior (unsent) state", async () => {
+    const { e, uid } = await tokenEnv("memory");
+    e.clock.advance(EXPIRE_MS);
+    e.fake.fail("token.refresh", json400("invalid_grant"));
+    expect(await codeOf(get(e, uid))).toBe("NOT_BILLABLE");
+    const r = await row(e, uid);
+    expect(r.status).toBe("suspended");
+    expect(r.refreshSends).toBe(0);
+    expect(r.refreshFirstSentAt).toBeNull();
+  });
+});
+
 describe("refresh send accounting", () => {
   it.each([
     ["unreachable", "network" as const],

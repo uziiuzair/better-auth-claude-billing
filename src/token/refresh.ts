@@ -62,6 +62,7 @@ export const REFRESH_FAILED_REASONS = {
   invalidGrant: "invalid_grant",
   timeout: "refresh_timeout",
   unconfirmed: "refresh_unconfirmed",
+  expired: "refresh_token_expired",
   suspended: "suspended",
 } as const;
 
@@ -309,12 +310,20 @@ async function refreshUnderLock(
     throw new ClaudeBillingError("NEEDS_RELINK");
   };
 
+  /** The stored refresh token's own expiry has passed. */
+  const expired = (row: LinkRow) => {
+    const at = time(row.refreshTokenExpiresAt);
+    return at !== undefined && at <= opts._now();
+  };
+
   /**
    * The refresh token is dead. A suspended organization answers the same way,
    * so ask for the profile's status: still connected -> `suspended` (keep the
    * refresh token); anything else, or no answer -> `needs_relink`.
    */
-  const invalidGrant = async (row: LinkRow): Promise<never> => {
+  const invalidGrant = async (row: LinkRow, sendState: LockFields): Promise<never> => {
+    // Past its own expiry the token is simply dead: not a suspension.
+    if (expired(row)) return relink(row, REFRESH_FAILED_REASONS.expired);
     let status: string | undefined;
     try {
       const operatorToken = await getOperatorToken(ctx, opts);
@@ -330,9 +339,7 @@ async function refreshUnderLock(
         status: "suspended",
         accessToken: null,
         accessTokenExpiresAt: null,
-        // A definite refusal: the token was not consumed.
-        refreshFirstSentAt: null,
-        refreshSends: 0,
+        ...sendState,
         ...FREE_LOCK(),
         updatedAt: new Date(),
       },
@@ -370,6 +377,8 @@ async function refreshUnderLock(
       // Sending it again could revoke the link at Anthropic. Never do it.
       return await relink(row, REFRESH_FAILED_REASONS.unconfirmed);
     }
+    // Past its 1-year expiry: Anthropic would refuse it. Link again, no send.
+    if (expired(row)) return await relink(row, REFRESH_FAILED_REASONS.expired);
     const refreshToken = await decrypt(ctx, row.refreshToken);
 
     /**
@@ -501,7 +510,10 @@ async function refreshUnderLock(
         return await relink(row, REFRESH_FAILED_REASONS.timeout);
       case "invalid_grant":
         closeBreaker(opts);
-        return await invalidGrant(row);
+        // A refusal of the only send of this call: the token was not consumed,
+        // so restore the prior send state. After a resend, the first send may
+        // have rotated it: keep what is recorded.
+        return await invalidGrant(row, resent ? {} : notConsumed());
     }
   } finally {
     await release().catch(() => undefined);

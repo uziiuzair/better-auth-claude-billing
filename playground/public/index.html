@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Claude billing playground</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+    fieldset { margin: 1rem 0; }
+    button { margin: 0.2rem 0.2rem 0.2rem 0; padding: 0.35rem 0.7rem; }
+    input { padding: 0.3rem; margin-right: 0.3rem; }
+    pre { background: #f4f4f4; padding: 0.8rem; overflow: auto; min-height: 6rem; }
+  </style>
+</head>
+<body>
+  <h1>Claude billing playground</h1>
+  <p>Local test app. Anthropic is a fake (<code>pnpm playground:fake</code>), so nothing here is real.</p>
+
+  <fieldset>
+    <legend>Account</legend>
+    <input id="email" type="email" value="you@example.com" aria-label="Email">
+    <input id="password" type="password" value="password-1234567" aria-label="Password">
+    <button type="button" id="signUp">Sign up</button>
+    <button type="button" id="signIn">Sign in</button>
+    <button type="button" id="signOut">Sign out</button>
+  </fieldset>
+
+  <fieldset>
+    <legend>Claude billing</legend>
+    <button type="button" id="link">Link</button>
+    <button type="button" id="status">Status (refresh)</button>
+    <button type="button" id="unlink">Unlink</button>
+    <button type="button" id="message">Send billed message</button>
+    <button type="button" id="token">Get access token</button>
+  </fieldset>
+
+  <pre id="out" aria-live="polite">Ready.</pre>
+
+  <script type="module">
+    // Plain fetch against the endpoints: dist/client.js imports bare specifiers
+    // ("better-auth/client") that a browser cannot resolve without a bundler.
+    const out = document.getElementById("out");
+    const show = (label, status, body) => {
+      out.textContent = `${label} -> ${status}\n${JSON.stringify(body, null, 2)}`;
+    };
+    const call = async (label, path, { method = "POST", body } = {}) => {
+      const res = await fetch(path, {
+        method,
+        headers: body ? { "content-type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : method === "POST" ? "{}" : undefined,
+      });
+      const text = await res.text();
+      let data;
+      try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+      show(label, res.status, data);
+      return { res, data };
+    };
+    const creds = () => ({
+      email: document.getElementById("email").value,
+      password: document.getElementById("password").value,
+    });
+    const on = (id, fn) => document.getElementById(id).addEventListener("click", fn);
+
+    on("signUp", () => call("sign up", "/api/auth/sign-up/email", { body: { ...creds(), name: "Playground user" } }));
+    on("signIn", () => call("sign in", "/api/auth/sign-in/email", { body: creds() }));
+    on("signOut", () => call("sign out", "/api/auth/sign-out"));
+    on("link", async () => {
+      const { data } = await call("link", "/api/auth/claude-billing/link", {
+        body: { callbackURL: `${location.origin}/`, errorCallbackURL: `${location.origin}/` },
+      });
+      if (data?.url) location.href = data.url;
+    });
+    const status = () => call("status", "/api/auth/claude-billing/status?refresh=true", { method: "GET" });
+    on("status", status);
+    on("unlink", () => call("unlink", "/api/auth/claude-billing/unlink"));
+    on("message", () => call("billed message", "/play/message"));
+    on("token", () => call("access token", "/play/access-token"));
+
+    // Back from the fake's approve page: show the outcome.
+    const err = new URLSearchParams(location.search).get("error");
+    if (err) show("link", "error", { error: err });
+    else status();
+  </script>
+</body>
+</html>

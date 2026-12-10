@@ -29,7 +29,10 @@
     "build": "tsdown",
     "test": "vitest run",
     "lint": "biome check .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "playground": "tsx playground/server.ts",
+    "playground:fake": "tsx playground/fake-anthropic-server.ts",
+    "playground:all": "tsx playground/all.ts"
   },
   "peerDependencies": {
     "@anthropic-ai/sdk": "*",
@@ -48,6 +51,7 @@
     "better-auth": "^1.7.30",
     "better-sqlite3": "^13.2.0",
     "tsdown": "^0.23.9",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { calls, DONE, env, fullLink, row, startLink, userId } from "./helpers/link";
+import { calls, type Db, DONE, env, fullLink, row, startLink, userId } from "./helpers/link";
 
-async function linked(opts: Parameters<typeof env>[0] = {}) {
-  const e = await env(opts);
+async function linked(opts: Parameters<typeof env>[0] = {}, db: Db = "memory") {
+  const e = await env(opts, db);
   const headers = await e.signIn();
   const uid = await userId(e, headers);
   await fullLink(e, headers);
@@ -79,21 +79,47 @@ describe("status and unlink", () => {
     expect(onUnlinked).not.toHaveBeenCalled();
   });
 
-  it.each(["memory", "sqlite"] as const)(
-    "refresh promotes a stale unlinked row that is connected (%s)",
-    async (db) => {
-      const e = await env({}, db);
-      const headers = await e.signIn();
-      const uid = await userId(e, headers);
-      await fullLink(e, headers);
+  it("refresh never promotes a non-linked row to linked", async () => {
+    const { e, headers, uid } = await linked();
+    const ctx = await e.auth.$context;
+    const set = (update: Record<string, unknown>) =>
+      ctx.adapter.update({
+        model: "claudeBillingLink",
+        where: [{ field: "referenceId", value: uid }],
+        update,
+      });
+    await set({ status: "unlinked" });
+    const a = await e.auth.api.claudeBillingStatus({ headers, query: { refresh: true } });
+    expect(a.status).toBe("unlinked");
+    await set({ status: "not_linked" }); // linkedAt is still set
+    const b = await e.auth.api.claudeBillingStatus({ headers, query: { refresh: true } });
+    expect(b.status).toBe("not_linked");
+    expect((await row(e, uid)).status).toBe("not_linked");
+  });
+
+  it.each(["suspended", "needs_relink"] as const)(
+    "unlink revokes a %s row and clears tokens",
+    async (status) => {
+      const onUnlinked = vi.fn();
+      const { e, headers, uid } = await linked({ tokenMode: true, hooks: { onUnlinked } });
       const ctx = await e.auth.$context;
       await ctx.adapter.update({
         model: "claudeBillingLink",
         where: [{ field: "referenceId", value: uid }],
-        update: { status: "unlinked" },
+        update: { status },
       });
-      const s = await e.auth.api.claudeBillingStatus({ headers, query: { refresh: true } });
-      expect(s.status).toBe("linked");
+      const before = await row(e, uid);
+      expect(before.refreshToken).toBeTruthy();
+      const res = await e.auth.api.claudeBillingUnlink({ headers, body: {} });
+      expect(res).toEqual({ status: "unlinked" });
+      expect(calls(e, "revoke")).toHaveLength(1);
+      expect(calls(e, "revoke")[0]?.body.connection_id).toBe(before.connectionId);
+      const r = await row(e, uid);
+      expect(r.status).toBe("unlinked");
+      expect(r.unlinkReason).toBe("revoked_by_app_owner");
+      expect(r.refreshToken ?? null).toBeNull();
+      expect(r.accessToken ?? null).toBeNull();
+      expect(onUnlinked).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -178,17 +204,20 @@ describe("status and unlink", () => {
     expect(onUnlinked).toHaveBeenCalledTimes(1);
   });
 
-  it("concurrent unlink and reconcile fire the hook once", async () => {
-    const onUnlinked = vi.fn();
-    const { e, headers, uid } = await linked({ hooks: { onUnlinked } });
-    e.fake.revokeConnection((await row(e, uid)).connectionId, "revoked_by_admin");
-    await Promise.all([
-      e.auth.api.claudeBillingUnlink({ headers, body: {} }),
-      e.auth.api.claudeBillingStatus({ headers, query: { refresh: true } }),
-    ]);
-    expect(onUnlinked).toHaveBeenCalledTimes(1);
-    expect((await row(e, uid)).status).toBe("unlinked");
-  });
+  it.each(["memory", "sqlite"] as const)(
+    "concurrent unlink and reconcile fire the hook once (%s)",
+    async (db) => {
+      const onUnlinked = vi.fn();
+      const { e, headers, uid } = await linked({ hooks: { onUnlinked } }, db);
+      e.fake.revokeConnection((await row(e, uid)).connectionId, "revoked_by_admin");
+      await Promise.all([
+        e.auth.api.claudeBillingUnlink({ headers, body: {} }),
+        e.auth.api.claudeBillingStatus({ headers, query: { refresh: true } }),
+      ]);
+      expect(onUnlinked).toHaveBeenCalledTimes(1);
+      expect((await row(e, uid)).status).toBe("unlinked");
+    },
+  );
 
   it("can link again after unlinking", async () => {
     const { e, headers, uid } = await linked();

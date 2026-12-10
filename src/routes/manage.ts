@@ -11,7 +11,10 @@ import { getOperatorToken } from "../anthropic/operator";
 import { resolveCustomer } from "../customer";
 import { withApiErrors } from "../errors";
 import type { ResolvedOptions } from "../options";
-import { findLink, type LinkRow, reconcileLinked, transitionUnlinked } from "../store";
+import { findLink, type LinkRow, transitionUnlinked } from "../store";
+
+/** Statuses that may still hold a live connection at Anthropic. */
+const REVOCABLE = new Set<LinkRow["status"]>(["linked", "suspended", "needs_relink"]);
 
 export const APP_OWNER_REVOKE_REASON = "revoked_by_app_owner";
 
@@ -111,10 +114,8 @@ export function manageEndpoints(opts: ResolvedOptions) {
           row.userProfileId,
         );
         const at = new Date(opts._now());
-        if (status.type === "connected") {
-          if (await reconcileLinked(ctx, row.id, at))
-            row = await findLink(ctx, customer.referenceId);
-        } else if (row.status === "linked" && status.type === "disconnected") {
+        // "connected" and "unknown" keep the local status: only the callback links.
+        if (row.status === "linked" && status.type === "disconnected") {
           const reason = status.lastRevokedReason ?? "revoked_by_admin";
           if (await transitionUnlinked(ctx, row.id, reason, { at })) {
             await fireUnlinked(ctx, opts, customer.referenceId, reason);
@@ -128,7 +129,6 @@ export function manageEndpoints(opts: ResolvedOptions) {
           }
           row = await findLink(ctx, customer.referenceId);
         }
-        // "unknown": keep the local status.
         return ctx.json(view(row));
       }),
     ),
@@ -144,7 +144,7 @@ export function manageEndpoints(opts: ResolvedOptions) {
           "unlink",
         );
         const row = await findLink(ctx, customer.referenceId);
-        if (row?.status !== "linked") {
+        if (!row || !REVOCABLE.has(row.status)) {
           return ctx.json({ status: row?.status ?? "not_linked" });
         }
         // Throws ANTHROPIC_UNAVAILABLE on outage: the row stays linked so the user can retry.

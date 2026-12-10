@@ -217,7 +217,8 @@ export function markUnlinked(
 }
 
 /**
- * Like `markUnlinked`, but only if the row is still `linked`. Returns `true`
+ * Like `markUnlinked`, but only if the row still holds a connection (`linked`,
+ * `suspended` or `needs_relink`). Returns `true`
  * for the one caller that made the transition (so a hook fires once).
  */
 export async function transitionUnlinked(
@@ -230,28 +231,9 @@ export async function transitionUnlinked(
     model: LINK_MODEL,
     where: [
       { field: "id", value: id },
-      { field: "status", value: "linked" },
+      { field: "status", operator: "in", value: ["linked", "suspended", "needs_relink"] },
     ],
     update: { ...unlinkedFields(reason, opts), updatedAt: new Date() },
-  });
-  return count === 1;
-}
-
-/** Status `linked` for a row Anthropic reports as connected (no connection id known). */
-export async function reconcileLinked(ctx: StoreCtx, id: string, at: Date): Promise<boolean> {
-  const count = await ctx.context.adapter.updateMany({
-    model: LINK_MODEL,
-    where: [
-      { field: "id", value: id },
-      { field: "status", operator: "in", value: ["not_linked", "unlinked"] },
-    ],
-    update: {
-      status: "linked",
-      linkedAt: at,
-      unlinkedAt: null,
-      unlinkReason: null,
-      updatedAt: new Date(),
-    },
   });
   return count === 1;
 }

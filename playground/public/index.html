@@ -46,8 +46,9 @@
     const call = async (label, path, { method = "POST", body } = {}) => {
       const res = await fetch(path, {
         method,
-        headers: body ? { "content-type": "application/json" } : {},
-        body: body ? JSON.stringify(body) : method === "POST" ? "{}" : undefined,
+        // Always JSON: Better Auth rejects a body without this content-type (415).
+        headers: { "content-type": "application/json" },
+        body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
       });
       const text = await res.text();
       let data;

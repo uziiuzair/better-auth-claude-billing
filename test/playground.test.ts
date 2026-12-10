@@ -141,11 +141,60 @@ describe("playground end to end", () => {
     expect((await status(b)).status).not.toBe("linked");
   });
 
-  it("billing routes need a session and ignore any referenceId from the browser", async () => {
+  it("billing routes need a session", async () => {
     const anon = await fetch(`${app.origin}/play/message`, { method: "POST" });
     expect(anon.status).toBe(401);
-    const b = await signUp("nolink@example.com");
-    const res = await b.postJson(`${app.origin}/play/message`, { referenceId: "someone-else" });
+  });
+
+  it("a referenceId from the browser never bills another customer", async () => {
+    const a = new Browser(app.origin);
+    const signed = await a.postJson(`${app.origin}/api/auth/sign-up/email`, {
+      email: "victim@example.com",
+      password: "password-1234567",
+      name: "A",
+    });
+    const aId = ((await signed.json()) as { user: { id: string } }).user.id;
+    const page = await a.fetch(await startLink(a), { headers: { accept: "text/html" } });
+    const approved = await fetch(
+      new URL(linkIn(await page.text(), "approve") as string, fakeServer.origin),
+      {
+        redirect: "manual",
+      },
+    );
+    await a.fetch(approved.headers.get("location") as string);
+    expect((await status(a)).status).toBe("linked");
+
+    const profile = [...fakeServer.fake.state.profiles.values()].find((p) => p.referenceId === aId);
+    expect(profile).toBeTruthy();
+    const billedToA = () =>
+      fakeServer.fake.calls.filter(
+        (c) => c.route === "messages" && c.headers["anthropic-user-profile-id"] === profile?.id,
+      ).length;
+    const before = billedToA();
+
+    const b = await signUp("attacker@example.com");
+    const res = await b.postJson(`${app.origin}/play/message?referenceId=${aId}`, {
+      referenceId: aId,
+    });
     expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ error: { code: "NOT_LINKED" } });
+    expect(billedToA()).toBe(before);
+  });
+
+  it("the page's bodiless-POST request shape is accepted (JSON content-type)", async () => {
+    const b = await signUp("shape@example.com");
+    const res = await b.fetch(`${app.origin}/api/auth/claude-billing/unlink`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(res.status).not.toBe(415);
+  });
+
+  it("index.html sets content-type whenever it sends a body", async () => {
+    const html = await (await fetch(`${app.origin}/`)).text();
+    // The helper must not send a body string without a JSON content-type.
+    expect(html).toMatch(/headers:\s*\{\s*"content-type":\s*"application\/json"\s*\}/);
+    expect(html).not.toMatch(/headers:\s*body\s*\?/);
   });
 });

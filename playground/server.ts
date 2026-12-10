@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
-import { dirname, extname, join, normalize, resolve } from "node:path";
+import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
@@ -40,7 +40,12 @@ function serveStatic(urlPath: string): { body: Buffer; type: string } | undefine
     ? [distDir, urlPath.slice("/dist/".length)]
     : [publicDir, urlPath === "/" ? "index.html" : urlPath.slice(1)];
   const file = normalize(join(base, rel));
-  if (!file.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) return undefined;
+  if (
+    (file !== base && !file.startsWith(base + sep)) ||
+    !existsSync(file) ||
+    !statSync(file).isFile()
+  )
+    return undefined;
   return { body: readFileSync(file), type: MIME[extname(file)] ?? "application/octet-stream" };
 }
 

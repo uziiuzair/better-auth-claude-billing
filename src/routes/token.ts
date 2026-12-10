@@ -16,7 +16,7 @@ import type { ResolvedOptions } from "../options";
 import { getAccessToken } from "../token/refresh";
 import { schema } from "./manage";
 
-interface Body {
+export interface Body {
   referenceId?: string;
 }
 

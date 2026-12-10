@@ -18,11 +18,11 @@ const REVOCABLE = new Set<LinkRow["status"]>(["linked", "suspended", "needs_reli
 
 export const APP_OWNER_REVOKE_REASON = "revoked_by_app_owner";
 
-interface StatusQuery {
+export interface StatusQuery {
   referenceId?: string;
   refresh?: boolean;
 }
-interface UnlinkBody {
+export interface UnlinkBody {
   referenceId?: string;
 }
 
@@ -94,7 +94,7 @@ export function manageEndpoints(opts: ResolvedOptions) {
   return {
     claudeBillingStatus: createAuthEndpoint(
       "/claude-billing/status",
-      { method: "GET", query: schema<StatusQuery>(true), use: [sessionMiddleware] },
+      { method: "GET", query: schema<StatusQuery | undefined>(true), use: [sessionMiddleware] },
       withApiErrors(async (ctx) => {
         const customer = await resolveCustomer(
           ctx,

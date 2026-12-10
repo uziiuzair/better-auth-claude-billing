@@ -9,4 +9,6 @@ export default defineConfig({
   format: ["esm"],
   dts: true,
   clean: true,
+  fixedExtension: false,
+  tsconfig: "tsconfig.build.json",
 });

@@ -231,7 +231,8 @@ export function linkEndpoints(opts: ResolvedOptions) {
 
     claudeBillingCallback: createAuthEndpoint(
       opts.redirectPath,
-      { method: "GET" },
+      // Anthropic's browser redirect lands here; app code never calls it.
+      { method: "GET", metadata: { isAction: false } },
       withApiErrors(async (ctx) => {
         const q = (ctx.query ?? {}) as Record<string, unknown>;
         const param = (k: string) => (typeof q[k] === "string" ? (q[k] as string) : undefined);

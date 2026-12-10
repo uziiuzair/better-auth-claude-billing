@@ -17,6 +17,12 @@ export const claudeBillingSchema = {
       accessToken: { type: "string", required: false },
       accessTokenExpiresAt: { type: "date", required: false },
       refreshLockUntil: { type: "date", required: true, defaultValue: () => new Date(0) },
+      /** Random nonce of the current lock holder; null when free. */
+      refreshLockOwner: { type: "string", required: false },
+      /** When the stored refresh token was first sent; null when never sent. */
+      refreshFirstSentAt: { type: "date", required: false },
+      /** How many times the stored refresh token has been sent (max 2). */
+      refreshSends: { type: "number", required: false, defaultValue: 0 },
       createdAt: { type: "date", required: true, defaultValue: () => new Date() },
       updatedAt: {
         type: "date",

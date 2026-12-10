@@ -96,8 +96,15 @@ async function hookedEnv(
  * differs from ours: in real life a newer lease is always later than ours.
  */
 async function steal(e: Env, id: string) {
-  await setRow(e, id, { refreshLockUntil: new Date(e.clock.now() + 29_000) });
+  await setRow(e, id, {
+    refreshLockOwner: "another-instance",
+    refreshLockUntil: new Date(e.clock.now() + 29_000),
+  });
 }
+
+/** The lock is free again (the other holder released it). */
+const freeLock = (e: Env, id: string) =>
+  setRow(e, id, { refreshLockOwner: null, refreshLockUntil: new Date(0) });
 
 const json400 = (error: string) =>
   new Response(JSON.stringify({ error }), {
@@ -153,8 +160,12 @@ describe.each(DBS)("token mode (%s)", (db) => {
     const won = await Promise.all(
       Array.from({ length: 10 }, () => acquireRefreshLock({ context: ctx }, r.id, now)),
     );
-    expect(won.filter(Boolean)).toHaveLength(1);
+    const winners = won.filter(Boolean);
+    expect(winners).toHaveLength(1);
     expect(await lockOf(e, uid)).toBe(now + 30_000);
+    // The winner's owner nonce is on the row.
+    expect(typeof winners[0]).toBe("string");
+    expect((await row(e, uid)).refreshLockOwner).toBe(winners[0]);
   });
 
   it("new refresh token persisted before return", async () => {
@@ -170,6 +181,9 @@ describe.each(DBS)("token mode (%s)", (db) => {
     expect(rt1).not.toBe(rt0);
     expect(r1.refreshToken.includes("sk-ant-ort01")).toBe(false);
     expect(e.fake.state.refreshTokens.get(rt0)?.successor?.refresh_token).toBe(rt1);
+    expect(r1.refreshSends).toBe(0);
+    expect(r1.refreshFirstSentAt ?? null).toBeNull();
+    expect(r1.refreshLockOwner ?? null).toBeNull();
     expect(await decrypt(e, r1.accessToken)).toBe(t1.accessToken);
     expect(new Date(r1.accessTokenExpiresAt).getTime()).toBe(e.clock.now() + 3600_000);
     expect(new Date(r1.refreshTokenExpiresAt).getTime()).toBe(e.clock.now() + 365 * 24 * 3600_000);
@@ -300,6 +314,10 @@ describe.each(DBS)("token mode (%s)", (db) => {
     expect(r1.status).toBe("linked");
     expect(r1.refreshToken).toBe(r0.refreshToken);
     expect(await lockOf(e, uid)).toBe(0);
+    expect(r1.refreshLockOwner).toBeNull();
+    // The send state is on the row, not only in this process.
+    expect(r1.refreshSends).toBe(2);
+    expect(new Date(r1.refreshFirstSentAt).getTime()).toBe(e.clock.now());
     // Breaker open: another customer's refresh is not attempted.
     expect(await codeOf(get(e, other.uid))).toBe("ANTHROPIC_UNAVAILABLE");
     expect(refreshes(e)).toHaveLength(2);
@@ -593,7 +611,7 @@ describe.each(DBS)("token mode (%s)", (db) => {
 
     // The other holder lets go; a later attempt 10 s on (sends 1 < 2, inside 25 s) succeeds.
     stealIt = false;
-    await setRow(e, id, { refreshLockUntil: new Date(0) });
+    await freeLock(e, id);
     e.clock.advance(10_000);
     const t = await get(e, uid);
     expect(refreshes(e).map((c) => c.body.refresh_token)).toEqual([rt0, rt0]);
@@ -612,7 +630,7 @@ describe.each(DBS)("token mode (%s)", (db) => {
     e.clock.advance(EXPIRE_MS);
     expect(await codeOf(get(e, uid))).toBe("ANTHROPIC_UNAVAILABLE");
     stealIt = false;
-    await setRow(e, id, { refreshLockUntil: new Date(0) });
+    await freeLock(e, id);
     e.clock.advance(26_000);
     expect(await codeOf(get(e, uid))).toBe("NEEDS_RELINK");
     expect(sends()).toBe(1);
@@ -638,13 +656,104 @@ describe.each(DBS)("token mode (%s)", (db) => {
       () => undefined,
       (x) => x,
     );
-    expect(err).toBeDefined();
     expect(failed).toBe(true);
+    // Wrapped: no driver text.
+    expect(err?.body?.code).toBe("ANTHROPIC_UNAVAILABLE");
+    expect(JSON.stringify({ m: err?.message, b: err?.body })).not.toContain("database is down");
     expect(await lockOf(e, uid)).toBe(0);
     e.clock.advance(5_000);
     const t = await get(e, uid);
     expect(refreshes(e).map((c) => c.body.refresh_token)).toEqual([rt0, rt0]);
     expect(e.fake.state.accessTokens.has(t.accessToken)).toBe(true);
+    expect((await row(e, uid)).status).toBe("linked");
+  });
+
+  // ---- fix round 2 ----------------------------------------------------------
+
+  it("lock matching does not depend on the stored timestamp's precision", async () => {
+    const { e, uid, id, sends } = await hookedEnv(db, async (n, env) => {
+      if (n === 1) {
+        // As if the database kept the lease to a coarser precision.
+        const r = await row(env, uid);
+        await setRow(env, id, {
+          refreshLockUntil: new Date(new Date(r.refreshLockUntil).getTime() - 999),
+        });
+      }
+    });
+    e.clock.advance(EXPIRE_MS);
+    const t = await get(e, uid);
+    expect(sends()).toBe(1);
+    const r = await row(e, uid);
+    expect(await decrypt(e, r.accessToken)).toBe(t.accessToken);
+    expect(await lockOf(e, uid)).toBe(0);
+  });
+
+  for (const later of [0, 26_000]) {
+    it(`another instance never sends a token left unconfirmed (${later / 1000} s later) → needs_relink`, async () => {
+      const onRefreshFailed = vi.fn();
+      const { e, uid, sends } = await hookedEnv(db, () => undefined, {
+        hooks: { onRefreshFailed },
+      });
+      e.clock.advance(EXPIRE_MS);
+      e.fake.fail("token.refresh", new Response("upstream", { status: 502 }), 2);
+      expect(await codeOf(get(e, uid))).toBe("ANTHROPIC_UNAVAILABLE");
+      expect(sends()).toBe(2);
+      expect(await lockOf(e, uid)).toBe(0);
+      e.clock.advance(later);
+      const b = e.twin();
+      expect(await codeOf(b.api.getClaudeBillingAccessToken({ body: { referenceId: uid } }))).toBe(
+        "NEEDS_RELINK",
+      );
+      expect(sends()).toBe(2);
+      const r = await row(e, uid);
+      expect(r.status).toBe("needs_relink");
+      expect(r.refreshToken).toBeNull();
+      expect(r.refreshSends).toBe(0);
+      expect(onRefreshFailed).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it("first send dropped and the holder lost: another instance repeats it once within 25 s", async () => {
+    let stealIt = true;
+    const { e, uid, id, sends } = await hookedEnv(db, async (n, env) => {
+      if (n === 1 && stealIt) await steal(env, id);
+    });
+    const rt0 = await decrypt(e, (await row(e, uid)).refreshToken);
+    e.clock.advance(EXPIRE_MS);
+    e.fake.fail("token.refresh", "drop");
+    // A's first send "might have worked"; A can no longer resend (lease lost).
+    expect(await codeOf(get(e, uid))).toBe("ANTHROPIC_UNAVAILABLE");
+    expect(sends()).toBe(1);
+    expect((await row(e, uid)).refreshSends).toBe(1);
+    stealIt = false;
+    await freeLock(e, id);
+    e.clock.advance(10_000);
+    const b = e.twin();
+    const t = await b.api.getClaudeBillingAccessToken({ body: { referenceId: uid } });
+    expect(sends()).toBe(2);
+    expect(refreshes(e).map((c) => c.body.refresh_token)).toEqual([rt0, rt0]);
+    const r = await row(e, uid);
+    expect(r.status).toBe("linked");
+    expect(await decrypt(e, r.accessToken)).toBe(t.accessToken);
+    expect(r.refreshSends).toBe(0);
+  });
+
+  it("a token never sent (unreachable) or refused (429) stays usable after 25 s", async () => {
+    const { e, uid } = await tokenEnv(db);
+    e.clock.advance(EXPIRE_MS);
+    e.fake.fail("token.refresh", "network");
+    expect(await codeOf(get(e, uid))).toBe("ANTHROPIC_UNAVAILABLE");
+    e.fake.fail(
+      "token.refresh",
+      new Response(JSON.stringify({ error: "rate_limited" }), {
+        status: 429,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    expect(await codeOf(get(e, uid))).toBe("ANTHROPIC_UNAVAILABLE");
+    expect((await row(e, uid)).refreshSends ?? 0).toBe(0);
+    e.clock.advance(60_000);
+    await get(e, uid);
     expect((await row(e, uid)).status).toBe("linked");
   });
 

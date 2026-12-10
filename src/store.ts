@@ -32,6 +32,9 @@ export interface LinkRow {
   accessToken?: string | null;
   accessTokenExpiresAt?: Date | null;
   refreshLockUntil: Date;
+  refreshLockOwner?: string | null;
+  refreshFirstSentAt?: Date | null;
+  refreshSends?: number | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -56,6 +59,11 @@ export interface StoreCtx {
     adapter: Pick<AuthContext["adapter"], "findOne" | "create" | "update" | "updateMany">;
   };
 }
+
+/** Refresh-lock and send-state fields, written alongside tokens. */
+export type LockFields = Partial<
+  Pick<LinkRow, "refreshLockUntil" | "refreshLockOwner" | "refreshFirstSentAt" | "refreshSends">
+>;
 
 /** A where clause for `claudeBillingLink` (the adapter's own shape). */
 export type LinkWhere = Parameters<StoreCtx["context"]["adapter"]["updateMany"]>[0]["where"];
@@ -186,6 +194,9 @@ export async function markLinked(
       unlinkedAt: null,
       unlinkReason: null,
       refreshLockUntil: new Date(0),
+      refreshLockOwner: null,
+      refreshFirstSentAt: null,
+      refreshSends: 0,
       updatedAt: new Date(),
       ...tokens,
     },
@@ -206,6 +217,8 @@ function unlinkedFields(
     refreshTokenExpiresAt: null,
     accessToken: null,
     accessTokenExpiresAt: null,
+    refreshFirstSentAt: null,
+    refreshSends: 0,
   };
 }
 
@@ -233,7 +246,7 @@ export async function transitionUnlinked(
     status?: Exclude<LinkStatus, "linked">;
     at?: Date;
     where?: LinkWhere;
-    update?: Partial<Pick<LinkRow, "refreshLockUntil">>;
+    update?: LockFields;
   } = {},
 ): Promise<boolean> {
   const count = await ctx.context.adapter.updateMany({
@@ -257,7 +270,7 @@ export async function updateTokensWhere(
   id: string,
   where: LinkWhere,
   tokens: TokenWrite,
-  extra: Partial<Pick<LinkRow, "refreshLockUntil">> = {},
+  extra: LockFields = {},
 ): Promise<number> {
   return ctx.context.adapter.updateMany({
     model: LINK_MODEL,

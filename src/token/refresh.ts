@@ -358,6 +358,8 @@ async function refreshUnderLock(
     let sends = priorSends;
     let firstSentAt = priorFirst;
     let sentAt = 0;
+    /** This call repeated the token after a "might have worked" answer. */
+    let resent = false;
     /** Another send is allowed: never sent, or sent once and still inside the window. */
     const maySend = () =>
       sends === 0 ||
@@ -408,10 +410,16 @@ async function refreshUnderLock(
     let out = await transmit();
 
     if (out.kind === "maybe_sent") {
+      /** Send state as it was before the resend (the first send stays recorded). */
+      const beforeResend: LockFields = {
+        refreshSends: sends,
+        refreshFirstSentAt: firstSentAt === undefined ? null : new Date(firstSentAt),
+      };
       if (sends < MAX_SENDS) {
         // "Might have worked": resend once, now, while well inside Anthropic's 30 s grace.
         if (!maySend()) return await relink(row, REFRESH_FAILED_REASONS.unconfirmed);
         if (!(await renewAndRecord())) throw lostLock();
+        resent = true;
         const breaker = openBreaker(opts);
         const pending = transmit().catch((): RefreshOutcome => ({ kind: "unreachable" }));
         breaker.pending = pending;
@@ -419,9 +427,13 @@ async function refreshUnderLock(
       }
       // A 4xx is a confirmed answer: Anthropic is answering, close the breaker.
       if (out.kind === "config_error") closeBreaker(opts);
-      // Anything but ok / invalid_grant: keep the tokens; the sends stay recorded.
+      // Anything but ok / invalid_grant: keep the tokens. A resend that provably
+      // never reached Anthropic (unreachable, 429, 503 + retry-after) is not
+      // counted, so one repeat is still allowed inside the window; every other
+      // send stays recorded.
       if (out.kind !== "ok" && out.kind !== "invalid_grant") {
-        await release();
+        const notSent = resent && (out.kind === "unreachable" || out.kind === "retry_later");
+        await release(notSent ? beforeResend : {});
         throw new ClaudeBillingError("ANTHROPIC_UNAVAILABLE", {
           message: "Anthropic did not confirm the Claude token refresh; try again shortly",
         });

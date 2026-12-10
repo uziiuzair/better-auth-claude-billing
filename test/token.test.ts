@@ -1126,3 +1126,38 @@ describe("secret rotation", () => {
     expect((await row(e, uid)).refreshToken.startsWith("$ba$1$")).toBe(true);
   });
 });
+
+// ---- final review: I5 / I4 / suspended send state -----------------------------
+
+describe("refresh send accounting", () => {
+  it.each([
+    ["unreachable", "network" as const],
+    [
+      "429",
+      () =>
+        new Response(JSON.stringify({ type: "error", error: { type: "rate_limit_error" } }), {
+          status: 429,
+          headers: { "content-type": "application/json" },
+        }),
+    ],
+  ])(
+    "a resend answered %s is not counted: another instance may still repeat inside the window",
+    async (_name, failure) => {
+      const { e, uid } = await tokenEnv("memory");
+      e.clock.advance(EXPIRE_MS);
+      e.fake.fail("token.refresh", new Response("upstream", { status: 502 }));
+      e.fake.fail("token.refresh", typeof failure === "function" ? failure() : failure);
+      expect(await codeOf(get(e, uid))).toBe("ANTHROPIC_UNAVAILABLE");
+      const r1 = await row(e, uid);
+      expect(r1.status).toBe("linked");
+      // Only the first send (which might have rotated the token) is recorded.
+      expect(r1.refreshSends).toBe(1);
+      // Another process (its own breaker) repeats the token once, inside the window.
+      e.clock.advance(5_000);
+      const other = e.twin();
+      const t = await other.api.getClaudeBillingAccessToken({ body: { referenceId: uid } });
+      expect(e.fake.state.accessTokens.has(t.accessToken)).toBe(true);
+      expect((await row(e, uid)).status).toBe("linked");
+    },
+  );
+});

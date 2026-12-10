@@ -391,6 +391,46 @@ describe("refreshTokens", () => {
     },
   );
 
+  it.each([
+    ["Bun connection refused", { code: "ConnectionRefused" }],
+    ["Bun socket not opened", { code: "FailedToOpenSocket" }],
+    ["error.code ECONNREFUSED", { code: "ECONNREFUSED" }],
+    ["host unreachable in cause", { cause: { code: "EHOSTUNREACH" } }],
+    ["network unreachable in cause", { cause: { code: "ENETUNREACH" } }],
+    [
+      "happy-eyeballs AggregateError",
+      { cause: { errors: [{ code: "ECONNREFUSED" }, { code: "ENETUNREACH" }] } },
+    ],
+  ])("unreachable (%s) -> unreachable", async (_name, shape) => {
+    const { env, refresh } = await linked();
+    const opts = {
+      ...env.opts,
+      fetch: async () => {
+        throw Object.assign(new Error("Unable to connect"), shape);
+      },
+    };
+    expect(await refreshTokens(env.ctx, opts, refresh)).toEqual({ kind: "unreachable" });
+  });
+
+  it.each([
+    ["Workers network lost (no code)", {}],
+    ["connection reset", { code: "ECONNRESET" }],
+    ["Bun connection closed", { code: "ConnectionClosed" }],
+    [
+      "AggregateError with one ambiguous code",
+      { cause: { errors: [{ code: "ECONNREFUSED" }, { code: "ECONNRESET" }] } },
+    ],
+  ])("ambiguous failure (%s) stays maybe_sent", async (_name, shape) => {
+    const { env, refresh } = await linked();
+    const opts = {
+      ...env.opts,
+      fetch: async () => {
+        throw Object.assign(new TypeError("Network connection lost."), shape);
+      },
+    };
+    expect(await refreshTokens(env.ctx, opts, refresh)).toEqual({ kind: "maybe_sent" });
+  });
+
   it("429 -> retry_later with retry-after", async () => {
     const { env, refresh } = await linked();
     env.fake.fail(
@@ -554,6 +594,23 @@ describe("errors", () => {
   it("5xx throws ANTHROPIC_UNAVAILABLE (503)", async () => {
     const env = await setup();
     env.fake.fail("revoke", json(500, { type: "error", error: { type: "api_error" } }));
+    await expect(revoke(env.ctx, env.opts, { connectionId: "ocon_x" })).rejects.toMatchObject({
+      code: "ANTHROPIC_UNAVAILABLE",
+      status: 503,
+    });
+  });
+
+  it("429 on a non-refresh call throws ANTHROPIC_UNAVAILABLE (503), not a config error", async () => {
+    const env = await setup();
+    env.fake.fail(
+      "operator",
+      json(429, { type: "error", error: { type: "rate_limit_error" } }, { "retry-after": "3" }),
+    );
+    await expect(getOperatorToken(env.ctx, env.opts)).rejects.toMatchObject({
+      code: "ANTHROPIC_UNAVAILABLE",
+      status: 503,
+    });
+    env.fake.fail("revoke", json(429, { error: "rate_limited" }));
     await expect(revoke(env.ctx, env.opts, { connectionId: "ocon_x" })).rejects.toMatchObject({
       code: "ANTHROPIC_UNAVAILABLE",
       status: 503,

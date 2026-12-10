@@ -28,11 +28,23 @@ export const JWT_BEARER_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer";
  */
 export const REFRESH_READ_TIMEOUT_MS = 12_000;
 
+/**
+ * Error codes that prove the request never left this machine (no connection
+ * was made): undici/Node put them on `err.cause`, Bun on the error itself.
+ * Anything else (including Workers, whose fetch errors carry no code) is
+ * treated as "might have been sent".
+ */
 const UNREACHABLE_CODES = new Set([
+  // Node / undici
   "ECONNREFUSED",
   "ENOTFOUND",
   "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
   "UND_ERR_CONNECT_TIMEOUT",
+  // Bun
+  "ConnectionRefused",
+  "FailedToOpenSocket",
 ]);
 
 export interface TokenSet {
@@ -115,7 +127,8 @@ function fail(what: string, a: Answer): never {
   const cause = a.json
     ? { status: a.status, body: redact(a.body) }
     : { status: a.status, contentType: a.headers.get("content-type") ?? undefined };
-  if (a.status >= 400 && a.status < 500) {
+  // Rate limited: retryable, not a misconfiguration.
+  if (a.status >= 400 && a.status < 500 && a.status !== 429) {
     throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
       message: `Anthropic rejected ${what} (${a.status}${code ? ` ${code}` : ""})`,
       cause,
@@ -127,9 +140,29 @@ function fail(what: string, a: Answer): never {
   });
 }
 
-function causeCode(err: unknown): string | undefined {
-  const c = obj(obj(err).cause).code;
+const codeOf = (e: unknown) => {
+  const c = obj(e).code;
   return typeof c === "string" ? c : undefined;
+};
+
+/** The network error code of a fetch rejection: Bun's own, or undici's `cause`. */
+function causeCode(err: unknown): string | undefined {
+  return codeOf(err) ?? codeOf(obj(err).cause);
+}
+
+/**
+ * Did this fetch rejection certainly happen before anything was sent? Every
+ * attempt of a happy-eyeballs `AggregateError` must have failed to connect.
+ */
+function neverSent(err: unknown): boolean {
+  const code = causeCode(err);
+  if (code && UNREACHABLE_CODES.has(code)) return true;
+  const errors = obj(obj(err).cause).errors;
+  return (
+    Array.isArray(errors) &&
+    errors.length > 0 &&
+    errors.every((e) => UNREACHABLE_CODES.has(codeOf(e) ?? ""))
+  );
 }
 
 /** Fetch for everything except refresh: rejections become ANTHROPIC_UNAVAILABLE, no secrets. */
@@ -323,9 +356,7 @@ export async function refreshTokens(
     a = await read(res);
   } catch (err) {
     if (signal.aborted) return { kind: "timeout_no_answer" };
-    const code = causeCode(err);
-    if (code && UNREACHABLE_CODES.has(code)) return { kind: "unreachable" };
-    return { kind: "maybe_sent" };
+    return neverSent(err) ? { kind: "unreachable" } : { kind: "maybe_sent" };
   }
   // `read` swallows body errors; a body cut off by the timeout is "no answer".
   if (signal.aborted && a.body === undefined) return { kind: "timeout_no_answer" };

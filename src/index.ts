@@ -3,6 +3,7 @@ import { CLAUDE_BILLING_ERROR_CODES } from "./errors";
 import { identityEndpoints } from "./identity/routes";
 import { type ClaudeBillingOptions, resolveOptions } from "./options";
 import { linkEndpoints } from "./routes/link";
+import { manageEndpoints } from "./routes/manage";
 import { claudeBillingSchema } from "./schema";
 
 export const claudeBilling = (options: ClaudeBillingOptions) => {
@@ -13,6 +14,7 @@ export const claudeBilling = (options: ClaudeBillingOptions) => {
     endpoints: {
       ...identityEndpoints(opts),
       ...linkEndpoints(opts),
+      ...manageEndpoints(opts),
     },
     $ERROR_CODES: CLAUDE_BILLING_ERROR_CODES,
   } satisfies BetterAuthPlugin;

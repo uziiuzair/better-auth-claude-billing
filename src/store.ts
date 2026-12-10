@@ -190,14 +190,11 @@ export async function markLinked(
   return count === 1;
 }
 
-/** Status `unlinked` (or another not-linked status) with a reason; clears tokens. */
-export function markUnlinked(
-  ctx: StoreCtx,
-  id: string,
+function unlinkedFields(
   reason: string,
-  opts: { status?: Exclude<LinkStatus, "linked">; at?: Date } = {},
-): Promise<LinkRow | null> {
-  return updateRow(ctx, id, {
+  opts: { status?: Exclude<LinkStatus, "linked">; at?: Date },
+): Partial<LinkRow> {
+  return {
     status: opts.status ?? "unlinked",
     unlinkReason: reason,
     unlinkedAt: opts.at ?? new Date(),
@@ -206,7 +203,57 @@ export function markUnlinked(
     refreshTokenExpiresAt: null,
     accessToken: null,
     accessTokenExpiresAt: null,
+  };
+}
+
+/** Status `unlinked` (or another not-linked status) with a reason; clears tokens. */
+export function markUnlinked(
+  ctx: StoreCtx,
+  id: string,
+  reason: string,
+  opts: { status?: Exclude<LinkStatus, "linked">; at?: Date } = {},
+): Promise<LinkRow | null> {
+  return updateRow(ctx, id, unlinkedFields(reason, opts));
+}
+
+/**
+ * Like `markUnlinked`, but only if the row is still `linked`. Returns `true`
+ * for the one caller that made the transition (so a hook fires once).
+ */
+export async function transitionUnlinked(
+  ctx: StoreCtx,
+  id: string,
+  reason: string,
+  opts: { status?: Exclude<LinkStatus, "linked">; at?: Date } = {},
+): Promise<boolean> {
+  const count = await ctx.context.adapter.updateMany({
+    model: LINK_MODEL,
+    where: [
+      { field: "id", value: id },
+      { field: "status", value: "linked" },
+    ],
+    update: { ...unlinkedFields(reason, opts), updatedAt: new Date() },
   });
+  return count === 1;
+}
+
+/** Status `linked` for a row Anthropic reports as connected (no connection id known). */
+export async function reconcileLinked(ctx: StoreCtx, id: string, at: Date): Promise<boolean> {
+  const count = await ctx.context.adapter.updateMany({
+    model: LINK_MODEL,
+    where: [
+      { field: "id", value: id },
+      { field: "status", operator: "in", value: ["not_linked", "unlinked"] },
+    ],
+    update: {
+      status: "linked",
+      linkedAt: at,
+      unlinkedAt: null,
+      unlinkReason: null,
+      updatedAt: new Date(),
+    },
+  });
+  return count === 1;
 }
 
 /** Write new tokens (encrypted) and any extra fields, e.g. `refreshLockUntil`. */

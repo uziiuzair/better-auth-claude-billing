@@ -1,13 +1,17 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { CLAUDE_BILLING_ERROR_CODES } from "./errors";
+import { identityEndpoints } from "./identity/routes";
 import { type ClaudeBillingOptions, resolveOptions } from "./options";
 import { claudeBillingSchema } from "./schema";
 
 export const claudeBilling = (options: ClaudeBillingOptions) => {
-  resolveOptions(options);
+  const opts = resolveOptions(options);
   return {
     id: "claudeBilling",
     schema: claudeBillingSchema,
+    endpoints: {
+      ...identityEndpoints(opts),
+    },
     $ERROR_CODES: CLAUDE_BILLING_ERROR_CODES,
   } satisfies BetterAuthPlugin;
 };

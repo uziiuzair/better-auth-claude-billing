@@ -48,6 +48,33 @@ describe("resolveOptions", () => {
     expect(r.fetch).toBe(globalThis.fetch);
     expect(r._now).toBe(Date.now);
   });
+  it("redirectPath must start with /", () => {
+    expect(() => resolveOptions({ ...valid, redirectPath: "callback" })).toThrow(/redirectPath/);
+    expect(() => resolveOptions({ ...valid, redirectPath: "https://x/cb" })).toThrow(
+      /redirectPath/,
+    );
+    expect(() => resolveOptions({ ...valid, redirectPath: "/cb" })).not.toThrow();
+  });
+  it("custom identity requires getAssertion function", () => {
+    expect(() =>
+      // biome-ignore lint/suspicious/noExplicitAny: testing invalid runtime input
+      resolveOptions({ ...valid, identity: { type: "custom" } as any }),
+    ).toThrow(/getAssertion/);
+    expect(() =>
+      resolveOptions({
+        ...valid,
+        identity: { type: "custom", getAssertion: async () => "jwt" },
+      }),
+    ).not.toThrow();
+  });
+  it("builtin identity fills subject and keyAlgorithm defaults", () => {
+    const r = resolveOptions({ ...valid, identity: { type: "builtin", keyAlgorithm: "RS256" } });
+    expect(r.identity).toEqual({
+      type: "builtin",
+      subject: "better-auth-claude-billing",
+      keyAlgorithm: "RS256",
+    });
+  });
 });
 
 describe("claudeBilling plugin", () => {

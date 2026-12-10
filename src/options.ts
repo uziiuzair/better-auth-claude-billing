@@ -125,19 +125,41 @@ export function resolveOptions(o: ClaudeBillingOptions): ResolvedOptions {
   if (customer === "organization" && typeof o.authorizeCustomer !== "function") {
     throw new Error(`claudeBilling: authorizeCustomer is required when customer is "organization"`);
   }
+  const redirectPath = o.redirectPath ?? "/claude-billing/callback";
+  if (typeof redirectPath !== "string" || !redirectPath.startsWith("/")) {
+    throw new Error(`claudeBilling: redirectPath must start with "/"`);
+  }
+  const identity = resolveIdentity(o.identity);
   return {
     ...o,
     customer,
     tokenMode: o.tokenMode ?? false,
-    identity: o.identity ?? {
-      type: "builtin",
-      subject: "better-auth-claude-billing",
-      keyAlgorithm: "ES256",
-    },
-    redirectPath: o.redirectPath ?? "/claude-billing/callback",
+    identity,
+    redirectPath,
     fetch: o.fetch ?? globalThis.fetch,
     authHost: o.authHost ?? "https://auth.claude.com",
     apiHost: o.apiHost ?? "https://api.anthropic.com",
     _now: o._now ?? Date.now,
   };
+}
+
+function resolveIdentity(identity: ClaudeBillingIdentity | undefined): ClaudeBillingIdentity {
+  if (identity === undefined || identity.type === "builtin") {
+    const keyAlgorithm = identity?.keyAlgorithm ?? "ES256";
+    if (keyAlgorithm !== "ES256" && keyAlgorithm !== "RS256") {
+      throw new Error(`claudeBilling: identity.keyAlgorithm must be "ES256" or "RS256"`);
+    }
+    return {
+      type: "builtin",
+      subject: identity?.subject ?? "better-auth-claude-billing",
+      keyAlgorithm,
+    };
+  }
+  if (identity.type === "custom") {
+    if (typeof identity.getAssertion !== "function") {
+      throw new Error(`claudeBilling: identity.getAssertion is required when identity is "custom"`);
+    }
+    return identity;
+  }
+  throw new Error(`claudeBilling: identity.type must be "builtin" or "custom"`);
 }

@@ -40,6 +40,10 @@ export async function makeAuth(
     const { runMigrations } = await getMigrations(auth.options);
     await runMigrations();
   }
+  if (opts.identity?.type !== "custom") {
+    // The fake verifies assertions against the plugin's own JWKS.
+    fake.setJwksSource(() => auth.api.claudeBillingJwks());
+  }
 
   let n = 0;
   async function signIn(email = `user${++n}@example.com`) {

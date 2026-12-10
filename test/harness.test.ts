@@ -158,6 +158,8 @@ describe("fake Anthropic OAuth flow", () => {
     });
     const t1 = await r1.json();
     expect(t1.refresh_token).not.toBe(tokens.refresh_token);
+    expect(tokens.connection_id).toMatch(/^ocon_/);
+    expect(t1.connection_id).toBeUndefined();
     fake.advance(10_000);
     const again = await (
       await post("/v1/oauth/token", {
@@ -185,7 +187,43 @@ describe("fake Anthropic OAuth flow", () => {
       "anthropic-user-profile-id": profile.id,
     });
     expect(unlinked.status).toBe(403);
-    expect((await unlinked.json()).error.type).toBe("user_profile_billing_not_authorized");
+    expect((await unlinked.json()).error.details.error_code).toBe(
+      "user_profile_billing_not_authorized",
+    );
+  });
+
+  it("profile status reports connection_status and revoke reasons", async () => {
+    const { fake, post, opTok, profile, tokens } = await setup();
+    const get = async () =>
+      (
+        await fake.fetch(`${O}/v1/user_profiles/${profile.id}?oauth_app_id=clid_abc`, {
+          headers: {
+            authorization: `Bearer ${opTok.access_token}`,
+            "anthropic-beta": "user-profiles-search-2026-08-30",
+          },
+        })
+      ).json();
+    let st = await get();
+    expect(st.connection_status).toEqual({ type: "connected" });
+    expect(st.last_revoked_reason).toBeNull();
+    fake.revokeConnection(tokens.connection_id);
+    st = await get();
+    expect(st.connection_status.type).toBe("disconnected");
+    expect(st.last_revoked_reason).toEqual({ type: "revoked_by_admin" });
+    expect(st.last_revoked_at).toBeTruthy();
+    // plugin-initiated revoke records app owner
+    const s2 = await setup();
+    await s2.post("/v1/oauth/revoke", { connection_id: s2.tokens.connection_id });
+    const st2 = await (
+      await s2.fake.fetch(`${O}/v1/user_profiles/${s2.profile.id}?oauth_app_id=clid_abc`, {
+        headers: {
+          authorization: `Bearer ${s2.opTok.access_token}`,
+          "anthropic-beta": "user-profiles-search-2026-08-30",
+        },
+      })
+    ).json();
+    expect(st2.last_revoked_reason).toEqual({ type: "revoked_by_app_owner" });
+    void post;
   });
 
   it("rejects assertion replay and wrong audience", async () => {

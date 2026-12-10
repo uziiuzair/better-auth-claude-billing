@@ -79,11 +79,15 @@ interface CodeGrant {
   expiresAt: number;
   used: boolean;
 }
+export type RevokeReason = "revoked_by_admin" | "revoked_by_app_owner";
+
 interface Connection {
   id: string;
   profileId: string;
   offline: boolean;
   revoked: boolean;
+  revokedAt?: number;
+  revokedReason?: RevokeReason;
   createdAt: number;
 }
 interface RefreshRecord {
@@ -134,7 +138,8 @@ export interface FakeAnthropic {
   deny(requestUri: string): void;
   /** Parameters the app pushed for a request_uri (state, redirect_uri, ...). */
   parParams(requestUri: string): Record<string, string>;
-  revokeConnection(id: string): void;
+  /** Simulates a revocation from Anthropic's side (default: by admin). */
+  revokeConnection(id: string, reason?: RevokeReason): void;
   now: () => number;
   advance(ms: number): void;
 }
@@ -158,8 +163,11 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
   });
 const oauthError = (error: string, description = error, status = 400) =>
   json(status, { error, error_description: description });
-const apiError = (status: number, type: string, message = type) =>
-  json(status, { type: "error", error: { type, message } });
+const apiError = (status: number, type: string, message = type, errorCode?: string) =>
+  json(status, {
+    type: "error",
+    error: { type, message, ...(errorCode ? { details: { error_code: errorCode } } : {}) },
+  });
 
 async function sha256b64url(s: string) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -243,17 +251,19 @@ export function createFakeAnthropic(opts: FakeOptions = {}): FakeAnthropic {
     return { ...set, expires_in: ACCESS_TTL_S };
   }
 
-  function revoke(id: string): boolean {
+  function revoke(id: string, reason: RevokeReason = "revoked_by_app_owner"): boolean {
     const c = state.connections.get(id);
     if (!c || c.revoked) return false;
     c.revoked = true;
+    c.revokedAt = now();
+    c.revokedReason = reason;
     return true;
   }
-  const tokenBody = (conn: Connection, set: TokenSet) => ({
+  const tokenBody = (conn: Connection, set: TokenSet, withConnectionId = false) => ({
     token_type: "Bearer",
     access_token: set.access_token,
     expires_in: ACCESS_TTL_S,
-    connection_id: conn.id,
+    ...(withConnectionId ? { connection_id: conn.id } : {}),
     scope: "workspace:inference",
     ...(set.refresh_token
       ? { refresh_token: set.refresh_token, refresh_token_expires_in: REFRESH_TTL_S }
@@ -320,7 +330,7 @@ export function createFakeAnthropic(opts: FakeOptions = {}): FakeAnthropic {
     };
     state.connections.set(conn.id, conn);
     state.connectedAt.set(conn.id, now());
-    return json(200, tokenBody(conn, newTokens(conn)));
+    return json(200, tokenBody(conn, newTokens(conn), true));
   }
 
   async function tokenRefresh(p: Record<string, string>) {
@@ -360,7 +370,7 @@ export function createFakeAnthropic(opts: FakeOptions = {}): FakeAnthropic {
         state.accessTokens.get(p.token)?.connectionId;
       if (id) ids.push(id);
     }
-    return json(200, { revoked_connection_ids: ids.filter(revoke) });
+    return json(200, { revoked_connection_ids: ids.filter((i) => revoke(i)) });
   }
 
   // ---- API host ----------------------------------------------------------
@@ -418,13 +428,17 @@ export function createFakeAnthropic(opts: FakeOptions = {}): FakeAnthropic {
     if (!url.searchParams.get("oauth_app_id"))
       return apiError(400, "invalid_request_error", "oauth_app_id required");
     const c = connectionState(id);
-    // Shape of the connection summary is this fake's assumption.
+    const last = [...state.connections.values()]
+      .filter((x) => x.profileId === id && x.revoked)
+      .sort((a, b) => (b.revokedAt ?? 0) - (a.revokedAt ?? 0))[0];
     return json(200, {
       id,
       type: "user_profile",
       name: p.name,
       external_user_details: { reference_id: p.referenceId },
-      oauth_app_connection: c ? { connection_id: c.id, status: "connected" } : null,
+      connection_status: { type: c ? "connected" : last ? "disconnected" : "not_connected" },
+      last_revoked_at: last?.revokedAt ? new Date(last.revokedAt).toISOString() : null,
+      last_revoked_reason: last?.revokedReason ? { type: last.revokedReason } : null,
     });
   }
 
@@ -434,7 +448,7 @@ export function createFakeAnthropic(opts: FakeOptions = {}): FakeAnthropic {
     if (!state.profiles.has(id)) return apiError(404, "not_found_error");
     if (!body?.oauth_app_id) return apiError(400, "invalid_request_error", "oauth_app_id required");
     const ids = [...state.connections.values()].filter((c) => c.profileId === id).map((c) => c.id);
-    return json(200, { revoked_connection_ids: ids.filter(revoke) });
+    return json(200, { revoked_connection_ids: ids.filter((i) => revoke(i)) });
   }
 
   // biome-ignore lint/suspicious/noExplicitAny: parsed JSON body
@@ -484,9 +498,21 @@ export function createFakeAnthropic(opts: FakeOptions = {}): FakeAnthropic {
     const c = connectionState(profileId);
     const lagging = c && now() - (state.connectedAt.get(c.id) ?? 0) < state.connectLagMs;
     if (!c || lagging)
-      return apiError(403, "user_profile_billing_not_authorized", "profile is not connected");
-    if (state.notBillable.has(profileId)) return apiError(403, "user_profile_not_billable");
-    if (state.spendLimitReached) return apiError(429, "linked_organization_spend_limit_reached");
+      return apiError(
+        403,
+        "permission_error",
+        "profile is not connected",
+        "user_profile_billing_not_authorized",
+      );
+    if (state.notBillable.has(profileId))
+      return apiError(403, "permission_error", "profile not billable", "user_profile_not_billable");
+    if (state.spendLimitReached)
+      return apiError(
+        402,
+        "billing_error",
+        "spend limit reached",
+        "linked_organization_spend_limit_reached",
+      );
     return undefined;
   }
 
@@ -632,8 +658,8 @@ export function createFakeAnthropic(opts: FakeOptions = {}): FakeAnthropic {
       if (!r) throw new Error(`bad request_uri ${requestUri}`);
       return r.params;
     },
-    revokeConnection(id) {
-      revoke(id);
+    revokeConnection(id, reason = "revoked_by_admin") {
+      revoke(id, reason);
     },
     now,
     advance(ms) {

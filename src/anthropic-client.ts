@@ -35,8 +35,14 @@ import { dropAccessToken, getAccessToken } from "./token/refresh";
 
 export type { BillingContext } from "./billing/context";
 
-/** Customer from the session (`headers`) or named by trusted server code (`referenceId`). */
-export type BilledCustomer = { headers: Headers } | { referenceId: string };
+/**
+ * The customer billed:
+ * - `{ headers }`: the session's customer (organization mode: the active organization);
+ * - `{ headers, referenceId }`: an organization the session names, checked with
+ *   `authorizeCustomer` (user mode: only the session user's own id);
+ * - `{ referenceId }`: named by trusted server code, no session checks.
+ */
+export type BilledCustomer = { headers: Headers; referenceId?: string } | { referenceId: string };
 
 export interface BilledAnthropicOptions {
   /**

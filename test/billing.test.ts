@@ -88,11 +88,23 @@ describe("billing context", () => {
     expect(c.headers["anthropic-user-profile-id"]).toBe((await row(e, uid)).userProfileId);
   });
 
-  it("headers + referenceId → 400", async () => {
+  it("user mode: headers + the session user's referenceId bills them; another referenceId → 403", async () => {
     const { e, headers, uid } = await linked();
+    const c = await e.auth.api.getClaudeBillingContext({ headers, body: { referenceId: uid } });
+    expect(c.referenceId).toBe(uid);
+    const second = await e.signIn();
+    const secondId = await userId(e, second);
+    await fullLink(e, second);
     await expect(
-      e.auth.api.getClaudeBillingContext({ headers, body: { referenceId: uid } }),
-    ).rejects.toMatchObject({ statusCode: 400 });
+      e.auth.api.getClaudeBillingContext({ headers, body: { referenceId: secondId } }),
+    ).rejects.toMatchObject({ statusCode: 403, body: { code: "CUSTOMER_NOT_AUTHORIZED" } });
+  });
+
+  it("headers without a session + referenceId → 401, never the trusted form", async () => {
+    const { e, uid } = await linked();
+    await expect(
+      e.auth.api.getClaudeBillingContext({ headers: new Headers(), body: { referenceId: uid } }),
+    ).rejects.toMatchObject({ statusCode: 401 });
   });
 
   it("neither headers nor referenceId → 400", async () => {
@@ -175,6 +187,74 @@ describe("billing context", () => {
       statusCode: 403,
       body: { code: "CUSTOMER_NOT_AUTHORIZED" },
     });
+  });
+});
+
+describe("session form naming an organization", () => {
+  async function twoOrgs(opts: Parameters<typeof env>[0] = {}) {
+    const authorizeCustomer = vi.fn(() => true);
+    const e = await env({ customer: "organization", authorizeCustomer, ...opts });
+    const headers = await e.signIn();
+    for (const org of ["org_1", "org_2"]) {
+      const s = await startLink(e, headers, { callbackURL: DONE, referenceId: org });
+      const code = e.fake.approve(s.requestUri);
+      await callback(e, { code, state: s.state, iss: ISS }, s.browser);
+      expect((await row(e, org)).status).toBe("linked");
+    }
+    const ctx = await e.auth.$context;
+    await ctx.adapter.updateMany({
+      model: "session",
+      where: [{ field: "userId", value: await userId(e, headers) }],
+      update: { activeOrganizationId: "org_1" },
+    });
+    authorizeCustomer.mockClear();
+    return { e, headers, authorizeCustomer };
+  }
+
+  it("getClaudeBillingContext({ headers, referenceId }) bills the named organization after authorizeCustomer", async () => {
+    const { e, headers, authorizeCustomer } = await twoOrgs();
+    const c = await e.auth.api.getClaudeBillingContext({
+      headers,
+      body: { referenceId: "org_2" },
+    });
+    expect(c.referenceId).toBe("org_2");
+    expect(c.userProfileId).toBe((await row(e, "org_2")).userProfileId);
+    expect(authorizeCustomer).toHaveBeenCalledWith(
+      expect.objectContaining({ referenceId: "org_2", action: "bill" }),
+    );
+    authorizeCustomer.mockReturnValue(false);
+    await expect(
+      e.auth.api.getClaudeBillingContext({ headers, body: { referenceId: "org_2" } }),
+    ).rejects.toMatchObject({ statusCode: 403, body: { code: "CUSTOMER_NOT_AUTHORIZED" } });
+  });
+
+  it("createBilledAnthropic({ headers, referenceId }) bills the named organization", async () => {
+    const { e, headers, authorizeCustomer } = await twoOrgs();
+    const client = await createBilledAnthropic(e.auth, { headers, referenceId: "org_2" });
+    await ask(client);
+    expect(lastMessage(e)?.headers["anthropic-user-profile-id"]).toBe(
+      (await row(e, "org_2")).userProfileId,
+    );
+    authorizeCustomer.mockReturnValue(false);
+    await expect(
+      createBilledAnthropic(e.auth, { headers, referenceId: "org_2" }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it("getClaudeBillingAccessToken({ headers, referenceId }) uses authorizeCustomer with access-token", async () => {
+    const { e, headers, authorizeCustomer } = await twoOrgs({ tokenMode: true });
+    const t = await e.auth.api.getClaudeBillingAccessToken({
+      headers,
+      body: { referenceId: "org_2" },
+    });
+    expect(t.referenceId).toBe("org_2");
+    expect(authorizeCustomer).toHaveBeenCalledWith(
+      expect.objectContaining({ referenceId: "org_2", action: "access-token" }),
+    );
+    authorizeCustomer.mockReturnValue(false);
+    await expect(
+      e.auth.api.getClaudeBillingAccessToken({ headers, body: { referenceId: "org_2" } }),
+    ).rejects.toMatchObject({ statusCode: 403 });
   });
 });
 

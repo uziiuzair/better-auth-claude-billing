@@ -4,13 +4,8 @@
  * headers, or a `referenceId` named by trusted server code). Both throw
  * `TOKEN_MODE_DISABLED` unless `tokenMode` is on.
  */
-import {
-  APIError,
-  createAuthEndpoint,
-  getSessionFromCtx,
-  sessionMiddleware,
-} from "better-auth/api";
-import { resolveCustomer } from "../customer";
+import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
+import { resolveCustomer, serverCustomer } from "../customer";
 import { ClaudeBillingError, withApiErrors } from "../errors";
 import type { ResolvedOptions } from "../options";
 import { getAccessToken } from "../token/refresh";
@@ -44,33 +39,15 @@ export function tokenEndpoints(opts: ResolvedOptions) {
 
     /**
      * Server-only. `auth.api.getClaudeBillingAccessToken({ headers })` for the
-     * session's customer, or `({ body: { referenceId } })` for the customer
-     * trusted server code names. Exactly one of the two.
+     * session's customer, `({ headers, body: { referenceId } })` for an
+     * organization the session may use (`authorizeCustomer`), or
+     * `({ body: { referenceId } })` for the customer trusted server code names.
      */
     getClaudeBillingAccessToken: createAuthEndpoint.serverOnly(
       { method: "POST", body: schema<Body | undefined>(false) },
       withApiErrors(async (ctx) => {
         requireTokenMode(opts);
-        const referenceId = ctx.body?.referenceId;
-        const hasHeaders = ctx.headers !== undefined;
-        if (hasHeaders === (referenceId !== undefined)) {
-          throw new APIError("BAD_REQUEST", {
-            message: "Pass either headers (session) or body.referenceId, not both or neither",
-          });
-        }
-        let customerId: string;
-        if (referenceId !== undefined) {
-          customerId = referenceId;
-        } else {
-          const session = await getSessionFromCtx(ctx);
-          const customer = await resolveCustomer(
-            { context: { session: session ?? null } },
-            opts,
-            {},
-            "access-token",
-          );
-          customerId = customer.referenceId;
-        }
+        const customerId = await serverCustomer(ctx, opts, ctx.body?.referenceId, "access-token");
         const t = await getAccessToken(ctx, opts, customerId);
         return ctx.json({
           referenceId: customerId,

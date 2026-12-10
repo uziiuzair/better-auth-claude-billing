@@ -9,10 +9,10 @@
  * server code (the endpoint is server-only, never mounted over HTTP).
  */
 import type { AuthContext } from "better-auth";
-import { APIError, createAuthEndpoint, getSessionFromCtx } from "better-auth/api";
+import { createAuthEndpoint } from "better-auth/api";
 import { ANTHROPIC_VERSION, BILLING_BETA } from "../anthropic/http";
 import { getOperatorToken } from "../anthropic/operator";
-import { resolveCustomer } from "../customer";
+import { serverCustomer } from "../customer";
 import { ClaudeBillingError, type ClaudeBillingErrorCode, withApiErrors } from "../errors";
 import type { ResolvedOptions } from "../options";
 import { fireUnlinked, type HookCtx, schema } from "../routes/manage";
@@ -89,32 +89,16 @@ export function billingEndpoints(opts: ResolvedOptions) {
   return {
     /**
      * Server-only. `auth.api.getClaudeBillingContext({ headers })` bills the
-     * session's customer; `({ body: { referenceId } })` bills the customer that
-     * trusted server code names. Exactly one of the two.
+     * session's customer (organization mode: the active organization);
+     * `({ headers, body: { referenceId } })` bills the organization named,
+     * after `authorizeCustomer` (user mode: only the session user's own id);
+     * `({ body: { referenceId } })` bills the customer trusted server code
+     * names, with no session checks.
      */
     getClaudeBillingContext: createAuthEndpoint.serverOnly(
       { method: "POST", body: schema<{ referenceId?: string } | undefined>(false) },
       withApiErrors(async (ctx) => {
-        const referenceId = ctx.body?.referenceId;
-        const hasHeaders = ctx.headers !== undefined;
-        if (hasHeaders === (referenceId !== undefined)) {
-          throw new APIError("BAD_REQUEST", {
-            message: "Pass either headers (session) or body.referenceId, not both or neither",
-          });
-        }
-        let customerId: string;
-        if (referenceId !== undefined) {
-          customerId = referenceId;
-        } else {
-          const session = await getSessionFromCtx(ctx);
-          const customer = await resolveCustomer(
-            { context: { session: session ?? null } },
-            opts,
-            {},
-            "bill",
-          );
-          customerId = customer.referenceId;
-        }
+        const customerId = await serverCustomer(ctx, opts, ctx.body?.referenceId, "bill");
         const row = requireLinked(await findLink(ctx, customerId));
         const token = await getOperatorToken(ctx, opts);
         return ctx.json(contextFor(row, token));

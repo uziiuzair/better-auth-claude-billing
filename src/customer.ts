@@ -3,6 +3,7 @@
  * `organization` mode takes `referenceId` (or the active organization) and asks
  * the app's `authorizeCustomer`. Nothing else from the request is trusted.
  */
+import { APIError, getSessionFromCtx } from "better-auth/api";
 import { ClaudeBillingError } from "./errors";
 import type { ClaudeBillingAction, ResolvedOptions } from "./options";
 import type { Customer } from "./store";
@@ -45,4 +46,41 @@ export async function resolveCustomer(
   });
   if (allowed !== true) throw new ClaudeBillingError("CUSTOMER_NOT_AUTHORIZED");
   return { referenceId, referenceType: "organization", userId };
+}
+
+/**
+ * The customer for the server-only helpers (`getClaudeBillingContext`,
+ * `getClaudeBillingAccessToken`, `createBilledAnthropic`):
+ * - `headers` (a session), optionally naming `referenceId`: organization mode
+ *   asks `authorizeCustomer` for that organization (else the active one);
+ *   user mode only accepts the session user's own id.
+ * - `referenceId` alone: named by trusted server code, no session checks.
+ */
+export async function serverCustomer(
+  // biome-ignore lint/suspicious/noExplicitAny: Better Auth endpoint context
+  ctx: any,
+  opts: ResolvedOptions,
+  referenceId: string | undefined,
+  action: CustomerAction,
+): Promise<string> {
+  if (ctx.headers === undefined) {
+    if (referenceId === undefined) {
+      throw new APIError("BAD_REQUEST", {
+        message: "Pass headers (session), body.referenceId (trusted server code), or both",
+      });
+    }
+    return referenceId;
+  }
+  const session = await getSessionFromCtx(ctx);
+  const customer = await resolveCustomer(
+    { context: { session: session ?? null } },
+    opts,
+    { referenceId },
+    action,
+  );
+  // User mode bills the session user only.
+  if (referenceId !== undefined && referenceId !== customer.referenceId) {
+    throw new ClaudeBillingError("CUSTOMER_NOT_AUTHORIZED");
+  }
+  return customer.referenceId;
 }

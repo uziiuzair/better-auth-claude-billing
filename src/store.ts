@@ -1,13 +1,14 @@
 /**
  * Reads and writes of `claudeBillingLink` rows (one per customer).
  *
- * Tokens are written encrypted with `symmetricEncrypt` (key = Better Auth's
- * secret) and only in token mode; callers pass plaintext.
+ * Tokens are written encrypted with Better Auth's secret (versioned when the
+ * app uses `secrets`; see `crypto.ts`) and only in token mode; callers pass
+ * plaintext.
  */
 import type { AuthContext } from "better-auth";
-import { symmetricEncrypt } from "better-auth/crypto";
 import type { AnthropicCtx } from "./anthropic/http";
 import { createUserProfile } from "./anthropic/operator";
+import { encryptSecret, type SecretCtx } from "./crypto";
 import type { ResolvedOptions } from "./options";
 
 export const LINK_MODEL = "claudeBillingLink";
@@ -55,7 +56,7 @@ export interface TokenWrite {
 }
 
 export interface StoreCtx {
-  context: Pick<AuthContext, "secret"> & {
+  context: SecretCtx["context"] & {
     adapter: Pick<AuthContext["adapter"], "findOne" | "create" | "update" | "updateMany">;
   };
 }
@@ -138,8 +139,7 @@ async function createIfMissing(
 }
 
 async function encryptTokens(ctx: StoreCtx, t: TokenWrite): Promise<Partial<LinkRow>> {
-  const enc = (v: string | null | undefined) =>
-    v ? symmetricEncrypt({ key: ctx.context.secret, data: v }) : Promise.resolve(v);
+  const enc = (v: string | null | undefined) => (v ? encryptSecret(ctx, v) : Promise.resolve(v));
   const out: Partial<LinkRow> = {};
   if (t.refreshToken !== undefined) out.refreshToken = await enc(t.refreshToken);
   if (t.refreshTokenExpiresAt !== undefined) out.refreshTokenExpiresAt = t.refreshTokenExpiresAt;

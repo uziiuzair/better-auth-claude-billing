@@ -1,6 +1,6 @@
 import type { AuthContext } from "better-auth";
-import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { exportJWK, generateKeyPair, importJWK, type JWK } from "jose";
+import { decryptSecret, encryptSecret, type SecretCtx } from "../crypto";
 import { ClaudeBillingError } from "../errors";
 import type { ResolvedOptions } from "../options";
 
@@ -15,9 +15,10 @@ const MAX_KEYS_READ = 100;
 
 /** The slice of a Better Auth endpoint context the identity code needs. */
 export interface IdentityCtx {
-  context: Pick<AuthContext, "secret" | "baseURL"> & {
-    adapter: Pick<AuthContext["adapter"], "findMany" | "create" | "update">;
-  };
+  context: SecretCtx["context"] &
+    Pick<AuthContext, "baseURL"> & {
+      adapter: Pick<AuthContext["adapter"], "findMany" | "create" | "update">;
+    };
 }
 
 export type KeyAlgorithm = "ES256" | "RS256";
@@ -72,10 +73,7 @@ async function createKey(ctx: IdentityCtx, opts: ResolvedOptions, now: number): 
     exportJWK(pair.publicKey),
     exportJWK(pair.privateKey),
   ]);
-  const privateKey = await symmetricEncrypt({
-    key: ctx.context.secret,
-    data: JSON.stringify(privateJwk),
-  });
+  const privateKey = await encryptSecret(ctx, JSON.stringify(privateJwk));
   return ctx.context.adapter.create<Omit<KeyRow, "id">, KeyRow>({
     model: MODEL,
     data: {
@@ -157,12 +155,13 @@ export async function getSigningKey(ctx: IdentityCtx, opts: ResolvedOptions): Pr
   }
   let jwk: JWK;
   try {
-    jwk = JSON.parse(await symmetricDecrypt({ key: ctx.context.secret, data: key.privateKey }));
+    jwk = JSON.parse(await decryptSecret(ctx, key.privateKey));
   } catch {
     // Deliberately no `cause`: never surface key material.
     throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
       message:
-        "Could not decrypt the Claude billing signing key. Was the Better Auth secret changed? " +
+        "Could not decrypt the Claude billing signing key. Was the Better Auth secret changed " +
+        "(with `secrets`, keep the old version listed)? " +
         "Run auth.api.claudeBillingRotateKey() and wait 15 min.",
     });
   }

@@ -15,16 +15,23 @@ export const validTestOptions: ClaudeBillingOptions = {
   federationAudience: FAKE_DEFAULTS.federationAudience,
 };
 
+export interface AuthOptions {
+  basePath?: string;
+  secret?: string;
+  /** Better Auth's versioned secrets (newest first). */
+  secrets?: { version: number; value: string }[];
+}
+
 export async function makeAuth(
   opts: Partial<ClaudeBillingOptions> = {},
   db: "memory" | "sqlite" = "memory",
-  authOptions: { basePath?: string } = {},
+  authOptions: AuthOptions = {},
 ) {
   const fake = createFakeAnthropic();
   const database = db === "sqlite" ? new Database(":memory:") : memoryAdapter(memoryTables());
   const isOrg = opts.customer === "organization";
   /** A Better Auth instance with its own plugin instance (own caches, breaker). */
-  const instance = (extra: Partial<ClaudeBillingOptions> = {}) => {
+  const instance = (extra: Partial<ClaudeBillingOptions> = {}, authExtra: AuthOptions = {}) => {
     const plugin = claudeBilling({
       ...validTestOptions,
       fetch: fake.fetch,
@@ -34,10 +41,15 @@ export async function makeAuth(
       ...opts,
       ...extra,
     });
+    const a = { ...authOptions, ...authExtra };
+    // `secrets` (versioned) replaces the plain secret unless one is given too.
+    const secret =
+      "secret" in a ? a.secret : a.secrets ? undefined : "test-secret-test-secret-test-secret-1234";
     return betterAuth({
       baseURL: "http://localhost:3000",
-      ...authOptions,
-      secret: "test-secret-test-secret-test-secret-1234",
+      ...(a.basePath ? { basePath: a.basePath } : {}),
+      ...(secret !== undefined ? { secret } : {}),
+      ...(a.secrets ? { secrets: a.secrets } : {}),
       database,
       emailAndPassword: { enabled: true },
       plugins: isOrg ? [organization(), plugin] : [plugin],

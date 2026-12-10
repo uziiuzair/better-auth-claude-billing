@@ -18,7 +18,6 @@
  * Cross-instance limit (v1, out of scope per the design; README notes it):
  * the circuit breaker lives in this process only.
  */
-import { symmetricDecrypt } from "better-auth/crypto";
 import {
   type AnthropicCtx,
   getProfileStatus,
@@ -26,6 +25,7 @@ import {
   refreshTokens,
 } from "../anthropic/http";
 import { getOperatorToken } from "../anthropic/operator";
+import { decryptSecret } from "../crypto";
 import { ClaudeBillingError } from "../errors";
 import type { ResolvedOptions } from "../options";
 import type { HookCtx } from "../routes/manage";
@@ -175,7 +175,7 @@ const FREE_LOCK = (): LockFields => ({ refreshLockUntil: new Date(0), refreshLoc
 
 async function decrypt(ctx: StoreCtx, data: string): Promise<string> {
   try {
-    return await symmetricDecrypt({ key: ctx.context.secret, data });
+    return await decryptSecret(ctx, data);
   } catch {
     throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
       message: "A stored Claude token could not be decrypted (was the Better Auth secret changed?)",

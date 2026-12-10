@@ -1,5 +1,5 @@
 import type { ClaudeBillingOptions } from "../../src/options";
-import { makeAuth } from "./instance";
+import { type AuthOptions, makeAuth } from "./instance";
 
 export const MIN = 60_000;
 export const ORIGIN = "http://localhost:3000";
@@ -14,7 +14,7 @@ export type Db = "memory" | "sqlite";
 export async function env(
   opts: Partial<ClaudeBillingOptions> = {},
   db: Db = "memory",
-  authOptions: { basePath?: string } = {},
+  authOptions: AuthOptions = {},
 ) {
   const e = await makeAuth(opts, db, authOptions);
   await e.auth.api.claudeBillingSetup();

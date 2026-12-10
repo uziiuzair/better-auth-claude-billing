@@ -1064,3 +1064,65 @@ describe.each(DBS)("token mode (%s)", (db) => {
     ).rejects.toMatchObject({ code: "TOKEN_MODE_DISABLED" });
   });
 });
+
+// ---- Better Auth versioned secrets (final review I1) ------------------------
+
+describe("secret rotation", () => {
+  const S1 = "first-secret-first-secret-first-secret-1";
+  const S2 = "second-secret-second-secret-second-sec-2";
+  const PLAIN = "test-secret-test-secret-test-secret-1234";
+
+  it("rotating to a new versioned secret keeps signing keys and tokens decryptable", async () => {
+    const e = await env({ tokenMode: true }, "memory", { secrets: [{ version: 1, value: S1 }] });
+    const headers = await e.signIn();
+    const uid = await userId(e, headers);
+    await fullLink(e, headers);
+    const r0 = await row(e, uid);
+    expect(r0.refreshToken.startsWith("$ba$1$")).toBe(true);
+    // The app rotates: version 2 is current, version 1 kept for old data.
+    const rotated = e.twin(
+      {},
+      {
+        secrets: [
+          { version: 2, value: S2 },
+          { version: 1, value: S1 },
+        ],
+      },
+    );
+    // Cached access token (written under version 1) still decrypts.
+    const cachedToken = await rotated.api.getClaudeBillingAccessToken({
+      body: { referenceId: uid },
+    });
+    expect(e.fake.state.accessTokens.has(cachedToken.accessToken)).toBe(true);
+    // A refresh signs an assertion (private key, version 1) and sends the stored refresh token.
+    e.clock.advance(EXPIRE_MS);
+    const t = await rotated.api.getClaudeBillingAccessToken({ body: { referenceId: uid } });
+    expect(e.fake.state.accessTokens.has(t.accessToken)).toBe(true);
+    expect(refreshes(e)).toHaveLength(1);
+    // New writes use the current version.
+    expect((await row(e, uid)).refreshToken.startsWith("$ba$2$")).toBe(true);
+  });
+
+  it("tokens and keys written with the plain secret still decrypt after moving to versioned secrets", async () => {
+    const e = await env({ tokenMode: true });
+    const headers = await e.signIn();
+    const uid = await userId(e, headers);
+    await fullLink(e, headers);
+    // Bare (unversioned) ciphertext, as written with a plain `secret`.
+    expect((await row(e, uid)).refreshToken.startsWith("$ba$")).toBe(false);
+    const moved = e.twin(
+      {},
+      {
+        secrets: [
+          { version: 1, value: S2 },
+          { version: 0, value: PLAIN },
+        ],
+      },
+    );
+    await moved.api.getClaudeBillingAccessToken({ body: { referenceId: uid } });
+    e.clock.advance(EXPIRE_MS);
+    const t = await moved.api.getClaudeBillingAccessToken({ body: { referenceId: uid } });
+    expect(e.fake.state.accessTokens.has(t.accessToken)).toBe(true);
+    expect((await row(e, uid)).refreshToken.startsWith("$ba$1$")).toBe(true);
+  });
+});

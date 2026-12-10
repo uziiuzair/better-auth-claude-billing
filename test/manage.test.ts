@@ -189,6 +189,26 @@ describe("status and unlink", () => {
     expect(calls(e, "revoke")).toHaveLength(0);
   });
 
+  it("unlink of a row unlinked only locally still unlinks the profile at Anthropic", async () => {
+    const { e, headers, uid } = await linked();
+    const r0 = await row(e, uid);
+    const ctx = await e.auth.$context;
+    await ctx.adapter.update({
+      model: "claudeBillingLink",
+      where: [{ field: "id", value: r0.id }],
+      update: { status: "unlinked", connectionId: null, unlinkReason: "billing_not_authorized" },
+    });
+    const res = await e.auth.api.claudeBillingUnlink({ headers, body: {} });
+    expect(res).toEqual({ status: "unlinked" });
+    const unlinks = calls(e, "profiles.unlink");
+    expect(unlinks).toHaveLength(1);
+    expect(unlinks[0]?.url).toContain(`/v1/user_profiles/${r0.userProfileId}/unlink`);
+    expect(unlinks[0]?.headers["anthropic-beta"]).toBe("user-profiles-search-2026-08-30");
+    expect(e.fake.state.connections.get(r0.connectionId)?.revoked).toBe(true);
+    // The local record (reason, time) is left as it was.
+    expect((await row(e, uid)).unlinkReason).toBe("billing_not_authorized");
+  });
+
   it("unlink when Anthropic is down keeps the row linked", async () => {
     const onUnlinked = vi.fn();
     const { e, headers, uid } = await linked({ hooks: { onUnlinked } });

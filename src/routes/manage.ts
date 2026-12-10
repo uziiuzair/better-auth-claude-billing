@@ -6,7 +6,7 @@
  * that wins it runs the hook.
  */
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
-import { getProfileStatus, revoke } from "../anthropic/http";
+import { getProfileStatus, revoke, unlinkProfile } from "../anthropic/http";
 import { getOperatorToken } from "../anthropic/operator";
 import { resolveCustomer } from "../customer";
 import { withApiErrors } from "../errors";
@@ -144,8 +144,13 @@ export function manageEndpoints(opts: ResolvedOptions) {
           "unlink",
         );
         const row = await findLink(ctx, customer.referenceId);
-        if (!row || !REVOCABLE.has(row.status)) {
-          return ctx.json({ status: row?.status ?? "not_linked" });
+        if (!row) return ctx.json({ status: "not_linked" as const });
+        if (!REVOCABLE.has(row.status)) {
+          // Not linked here, but Anthropic may still hold a connection (a lost
+          // code-exchange answer, an unlink recorded only locally). Remove it
+          // so the customer can link again. Idempotent; the row is unchanged.
+          await unlinkProfile(ctx, opts, await getOperatorToken(ctx, opts), row.userProfileId);
+          return ctx.json({ status: row.status });
         }
         // Throws ANTHROPIC_UNAVAILABLE on outage: the row stays linked so the user can retry.
         await revoke(

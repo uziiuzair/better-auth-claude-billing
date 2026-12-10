@@ -25,7 +25,10 @@ import {
   pushAuthorizationRequest,
   type RevokeBy,
   revoke,
+  type TokenSet,
+  unlinkProfile,
 } from "../anthropic/http";
+import { getOperatorToken } from "../anthropic/operator";
 import { resolveCustomer } from "../customer";
 import { ClaudeBillingError, type ClaudeBillingErrorCode, withApiErrors } from "../errors";
 import type { ResolvedOptions } from "../options";
@@ -119,6 +122,13 @@ function callbackErrorCode(oauthError: string): ClaudeBillingErrorCode {
   return "ANTHROPIC_CONFIG_ERROR";
 }
 
+/** The OAuth `error` of an Anthropic rejection (from the redacted body in `cause`). */
+function oauthErrorOf(err: ClaudeBillingError): string | undefined {
+  const body = (err.cause as { body?: unknown } | undefined)?.body;
+  const e = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  return typeof e.error === "string" ? e.error : undefined;
+}
+
 /** Did Anthropic reject the PAR because the profile already has a connection? */
 function isAlreadyLinked(err: ClaudeBillingError): boolean {
   const body = (err.cause as { body?: unknown } | undefined)?.body;
@@ -187,6 +197,13 @@ export function linkEndpoints(opts: ResolvedOptions) {
           : await defaultProfileName(ctx, user, customer);
         const row = await ensureLinkRow(ctx, opts, customer, name);
         if (row.status === "linked") throw new ClaudeBillingError("ALREADY_LINKED");
+        if (row.linkedAt) {
+          // Linked before and not linked now: Anthropic may still hold the old
+          // connection (e.g. unlinked here after a 401, or needs_relink after
+          // an unconfirmed refresh). Re-approval would keep it (and, with
+          // offline_access, refuse the code), so remove it first. Idempotent.
+          await unlinkProfile(ctx, opts, await getOperatorToken(ctx, opts), row.userProfileId);
+        }
 
         const state = randomToken();
         const codeVerifier = randomToken();
@@ -274,18 +291,50 @@ export function linkEndpoints(opts: ResolvedOptions) {
         if (!row) throw fail("LINK_STATE_INVALID");
         if (row.status === "linked") throw fail("ALREADY_LINKED");
 
-        let connectionId: string | null = null;
-        let won = false;
-        let surplus: RevokeBy | undefined;
+        const now = opts._now();
+        let tokens: TokenSet;
         try {
-          const now = opts._now();
-          const tokens = await exchangeCode(ctx, opts, {
+          tokens = await exchangeCode(ctx, opts, {
             code,
             redirectUri: redirectUri(ctx, opts),
             codeVerifier: p.codeVerifier,
           });
-          connectionId = tokens.connectionId ?? null;
-          surplus = connectionId ? { connectionId } : { token: tokens.accessToken };
+        } catch (err) {
+          if (!(err instanceof ClaudeBillingError)) throw err;
+          if (opts.tokenMode && oauthErrorOf(err) === "invalid_grant") {
+            // With offline_access Anthropic refuses the code when the profile
+            // already has a connection (it keeps the old one). Another callback
+            // may just have made it; otherwise the app must unlink, then link.
+            const current = await findLink(ctx, p.referenceId).catch(() => null);
+            throw fail(current?.status === "linked" ? "ALREADY_LINKED" : "NEEDS_RELINK");
+          }
+          throw fail(err.code);
+        }
+        const connectionId = tokens.connectionId ?? null;
+        const ours: RevokeBy = connectionId ? { connectionId } : { token: tokens.accessToken };
+        /**
+         * Revoke the connection this callback got, best effort, unless the row
+         * now records it: billing-only re-approval returns the same connection
+         * id, which may be the one another callback just linked.
+         */
+        const dropOurs = async () => {
+          const current = await findLink(ctx, p.referenceId).catch(() => null);
+          if (
+            connectionId &&
+            current?.status === "linked" &&
+            current.connectionId === connectionId
+          ) {
+            return;
+          }
+          await revoke(ctx, opts, ours).catch((err: unknown) => {
+            const code = err instanceof ClaudeBillingError ? err.code : "unknown error";
+            ctx.context.logger.error(
+              `claudeBilling: could not revoke a surplus connection (${code})`,
+            );
+          });
+        };
+        let won: boolean;
+        try {
           won = await markLinked(ctx, row.id, {
             connectionId,
             linkedByUserId: p.userId,
@@ -305,19 +354,17 @@ export function linkEndpoints(opts: ResolvedOptions) {
               : {}),
           });
         } catch (err) {
-          if (err instanceof ClaudeBillingError) throw fail(err.code);
-          throw err;
+          // Linked at Anthropic but not stored: don't leave an orphaned
+          // connection that would refuse the next link. No driver text.
+          ctx.context.logger.error(
+            `claudeBilling: could not store a new link: ${err instanceof Error ? err.name : "error"}`,
+          );
+          await dropOurs();
+          throw fail("ANTHROPIC_UNAVAILABLE");
         }
         if (!won) {
           // Another callback linked this customer first: drop our connection.
-          if (surplus) {
-            await revoke(ctx, opts, surplus).catch((err: unknown) => {
-              const code = err instanceof ClaudeBillingError ? err.code : "unknown error";
-              ctx.context.logger.error(
-                `claudeBilling: could not revoke a surplus connection (${code})`,
-              );
-            });
-          }
+          await dropOurs();
           throw fail("ALREADY_LINKED");
         }
 

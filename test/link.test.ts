@@ -383,7 +383,7 @@ describe("link flow", () => {
   });
 
   it.each<Db>(["memory", "sqlite"])(
-    "two approved callbacks racing link exactly once and revoke the loser (%s)",
+    "two approved callbacks racing link exactly once and keep the shared connection (%s)",
     async (db) => {
       const onLinked = vi.fn();
       const e = await env({ hooks: { onLinked } }, db);
@@ -398,16 +398,115 @@ describe("link flow", () => {
       ]);
       const locations = [ra.headers.get("location"), rb.headers.get("location")].sort();
       expect(locations).toEqual([DONE, `${OOPS}?error=ALREADY_LINKED`].sort());
-      // Both exchanged (the race path), so Anthropic holds two connections.
+      // Both exchanged (the race path). Billing-only re-approval returns the
+      // same connection, so the loser must not revoke it: that is the
+      // winner's link.
       expect(calls(e, "token.code")).toHaveLength(2);
       const conns = [...e.fake.state.connections.values()];
-      expect(conns).toHaveLength(2);
+      expect(conns).toHaveLength(1);
       const live = conns.filter((c) => !c.revoked);
       expect(live).toHaveLength(1);
+      expect(calls(e, "revoke")).toHaveLength(0);
       const r = await row(e, await userId(e, headers));
       expect(r.status).toBe("linked");
       expect(r.connectionId).toBe(live[0]?.id);
       expect(onLinked).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+// ---- final review I2: a connection Anthropic still holds must not wedge relink ----
+
+describe("stale connections at Anthropic", () => {
+  const live = (e: Awaited<ReturnType<typeof env>>) =>
+    [...e.fake.state.connections.values()].filter((c) => !c.revoked);
+
+  it("relink of a row unlinked only locally unlinks the stale connection first (token mode)", async () => {
+    const e = await env({ tokenMode: true });
+    const headers = await e.signIn();
+    const uid = await userId(e, headers);
+    await fullLink(e, headers);
+    const first = await row(e, uid);
+    // Unlinked here (e.g. a customer-token 401 after the grace), still connected at Anthropic.
+    const ctx = await e.auth.$context;
+    await ctx.adapter.update({
+      model: "claudeBillingLink",
+      where: [{ field: "id", value: first.id }],
+      update: {
+        status: "unlinked",
+        connectionId: null,
+        refreshToken: null,
+        unlinkedAt: new Date(),
+      },
+    });
+    expect(live(e)).toHaveLength(1);
+
+    const { res } = await fullLink(e, headers);
+    expect(res.headers.get("location")).toBe(DONE);
+    const unlinks = calls(e, "profiles.unlink");
+    expect(unlinks).toHaveLength(1);
+    expect(unlinks[0]?.url).toContain(first.userProfileId);
+    expect(unlinks[0]?.body).toEqual({ oauth_app_id: "clid_abc" });
+    const second = await row(e, uid);
+    expect(second.status).toBe("linked");
+    expect(second.connectionId).not.toBe(first.connectionId);
+    expect(live(e).map((c) => c.id)).toEqual([second.connectionId]);
+  });
+
+  it("first link does not call the unlink API", async () => {
+    const e = await env({ tokenMode: true });
+    await fullLink(e, await e.signIn());
+    expect(calls(e, "profiles.unlink")).toHaveLength(0);
+  });
+
+  it("token mode: exchange refused for an existing connection → NEEDS_RELINK; unlink then link recovers", async () => {
+    const e = await env({ tokenMode: true });
+    const headers = await e.signIn();
+    const uid = await userId(e, headers);
+    // The exchange succeeds at Anthropic but its answer is lost: orphaned connection.
+    e.fake.fail("token.code", "drop");
+    const lost = await fullLink(e, headers);
+    expect(lost.res.headers.get("location")).toBe(`${OOPS}?error=ANTHROPIC_UNAVAILABLE`);
+    expect((await row(e, uid)).status).toBe("not_linked");
+    expect(live(e)).toHaveLength(1);
+
+    // Re-approval with offline_access on the existing connection: invalid_grant.
+    const again = await fullLink(e, headers);
+    expect(again.res.headers.get("location")).toBe(`${OOPS}?error=NEEDS_RELINK`);
+
+    // The app's recovery: unlink (removes the connection at Anthropic), then link.
+    expect(await e.auth.api.claudeBillingUnlink({ headers, body: {} })).toEqual({
+      status: "not_linked",
+    });
+    expect(live(e)).toHaveLength(0);
+    const ok = await fullLink(e, headers);
+    expect(ok.res.headers.get("location")).toBe(DONE);
+    expect((await row(e, uid)).status).toBe("linked");
+  });
+
+  it.each<Db>(["memory", "sqlite"])(
+    "a DB failure after a successful code exchange revokes the new connection (%s)",
+    async (db) => {
+      const e = await env({ tokenMode: true }, db);
+      const headers = await e.signIn();
+      const uid = await userId(e, headers);
+      const ctx = await e.auth.$context;
+      const original = ctx.adapter.updateMany.bind(ctx.adapter);
+      const spy = vi.spyOn(ctx.adapter, "updateMany").mockImplementation(async (args) => {
+        if ((args.update as Record<string, unknown>).status === "linked") {
+          throw new Error("database is down");
+        }
+        return original(args);
+      });
+      const { res } = await fullLink(e, headers);
+      expect(res.headers.get("location")).toBe(`${OOPS}?error=ANTHROPIC_UNAVAILABLE`);
+      expect(calls(e, "revoke")).toHaveLength(1);
+      expect(live(e)).toHaveLength(0);
+      expect((await row(e, uid)).status).toBe("not_linked");
+      // Nothing is left at Anthropic to refuse the next link.
+      spy.mockRestore();
+      const ok = await fullLink(e, headers);
+      expect(ok.res.headers.get("location")).toBe(DONE);
     },
   );
 });

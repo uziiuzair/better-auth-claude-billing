@@ -26,6 +26,10 @@
  *              reject TypeError with no cause code
  *   "timeout"  handler does not run; never resolves until the request's
  *              AbortSignal fires, then rejects with the signal's reason
+ *
+ * Re-approval on a profile with a live connection (per Anthropic's docs): the
+ * code exchange keeps the old connection; with offline_access it answers
+ * invalid_grant, billing-only it returns the same connection id.
  */
 import { createLocalJWKSet, type JSONWebKeySet, jwtVerify } from "jose";
 
@@ -321,6 +325,16 @@ export function createFakeAnthropic(opts: FakeOptions = {}): FakeAnthropic {
       return oauthError("invalid_grant", "redirect_uri");
     if (!p.code_verifier || (await sha256b64url(p.code_verifier)) !== r.params.code_challenge)
       return oauthError("invalid_grant", "PKCE verification failed");
+    // Anthropic's docs: re-approval on a profile that already has a live
+    // connection keeps that connection. With offline_access the exchange is
+    // refused (invalid_grant); billing-only returns the same connection id
+    // with a new access token.
+    const existing = connectionState(r.params.user_profile_id as string);
+    if (existing) {
+      if ((r.params.scope ?? "").split(" ").includes("offline_access"))
+        return oauthError("invalid_grant", "the user profile already has a connection");
+      return json(200, tokenBody(existing, newTokens({ ...existing, offline: false }), true));
+    }
     const conn: Connection = {
       id: `ocon_${rand()}`,
       profileId: r.params.user_profile_id as string,

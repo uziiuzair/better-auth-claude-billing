@@ -18,6 +18,7 @@ export const validTestOptions: ClaudeBillingOptions = {
 export async function makeAuth(
   opts: Partial<ClaudeBillingOptions> = {},
   db: "memory" | "sqlite" = "memory",
+  authOptions: { basePath?: string } = {},
 ) {
   const fake = createFakeAnthropic();
   const plugin = claudeBilling({
@@ -31,6 +32,7 @@ export async function makeAuth(
   const isOrg = opts.customer === "organization";
   const auth = betterAuth({
     baseURL: "http://localhost:3000",
+    ...authOptions,
     secret: "test-secret-test-secret-test-secret-1234",
     database: db === "sqlite" ? new Database(":memory:") : memoryAdapter(memoryTables()),
     emailAndPassword: { enabled: true },

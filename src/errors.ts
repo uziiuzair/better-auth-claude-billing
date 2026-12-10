@@ -1,3 +1,5 @@
+import { APIError } from "better-auth/api";
+
 export type RawError<K extends string = string> = { readonly code: K; message: string };
 
 function defineErrorCodes<const T extends Record<string, string>>(
@@ -55,4 +57,32 @@ export class ClaudeBillingError extends Error {
     this.code = code;
     this.status = options.status ?? DEFAULT_STATUS[code];
   }
+}
+
+/**
+ * The HTTP form of a plugin error: Better Auth's `APIError` with the error's
+ * status and `{ code, message }` body. `cause` is deliberately not carried.
+ */
+export function toAPIError(err: ClaudeBillingError): APIError {
+  return new APIError(err.status as ConstructorParameters<typeof APIError>[0], {
+    code: err.code,
+    message: err.message,
+  });
+}
+
+/**
+ * Wrap an endpoint handler so any `ClaudeBillingError` it throws reaches the
+ * client as an `APIError` with the right status and code. Used by every endpoint.
+ */
+export function withApiErrors<A extends unknown[], R>(
+  handler: (...args: A) => Promise<R>,
+): (...args: A) => Promise<R> {
+  return async (...args: A) => {
+    try {
+      return await handler(...args);
+    } catch (err) {
+      if (err instanceof ClaudeBillingError) throw toAPIError(err);
+      throw err;
+    }
+  };
 }

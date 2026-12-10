@@ -1,0 +1,369 @@
+import { symmetricDecrypt } from "better-auth/crypto";
+import { describe, expect, it, vi } from "vitest";
+import type { ClaudeBillingOptions } from "../src/options";
+import { makeAuth } from "./helpers/instance";
+
+const MIN = 60_000;
+const ORIGIN = "http://localhost:3000";
+const BASE = `${ORIGIN}/api/auth`;
+const ISS = "https://identity.anthropic.com/users";
+const DONE = `${ORIGIN}/done`;
+const OOPS = `${ORIGIN}/oops`;
+
+type Db = "memory" | "sqlite";
+
+/** makeAuth + an active signing key (the built-in key needs 15 min to activate). */
+async function env(
+  opts: Partial<ClaudeBillingOptions> = {},
+  db: Db = "memory",
+  authOptions: { basePath?: string } = {},
+) {
+  const e = await makeAuth(opts, db, authOptions);
+  await e.auth.api.claudeBillingSetup();
+  e.clock.advance(15 * MIN);
+  const base = `${ORIGIN}${authOptions.basePath ?? "/api/auth"}`;
+  return { ...e, base };
+}
+type Env = Awaited<ReturnType<typeof env>>;
+
+async function startLink(
+  e: Env,
+  headers: Headers,
+  body: { callbackURL: string; errorCallbackURL?: string; referenceId?: string } = {
+    callbackURL: DONE,
+    errorCallbackURL: OOPS,
+  },
+) {
+  const { url } = await e.auth.api.claudeBillingLink({ body, headers });
+  const requestUri = new URL(url).searchParams.get("request_uri") as string;
+  const state = e.fake.parParams(requestUri).state as string;
+  return { url, requestUri, state };
+}
+
+function callback(e: Env, params: Record<string, string>) {
+  return e.auth.handler(
+    new Request(`${e.base}/claude-billing/callback?${new URLSearchParams(params)}`),
+  );
+}
+
+async function fullLink(e: Env, headers: Headers) {
+  const s = await startLink(e, headers);
+  const code = e.fake.approve(s.requestUri);
+  const res = await callback(e, { code, state: s.state, iss: ISS });
+  return { ...s, code, res };
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: adapter rows are untyped in tests
+async function row(e: Env, referenceId: string): Promise<any> {
+  const ctx = await e.auth.$context;
+  return ctx.adapter.findOne({
+    model: "claudeBillingLink",
+    where: [{ field: "referenceId", value: referenceId }],
+  });
+}
+
+async function userId(e: Env, headers: Headers) {
+  const s = await e.auth.api.getSession({ headers });
+  return s?.user.id as string;
+}
+
+const calls = (e: Env, route: string) => e.fake.calls.filter((c) => c.route === route);
+
+describe.each<Db>(["memory", "sqlite"])("link flow (%s)", (db) => {
+  it("full round trip", async () => {
+    const onLinked = vi.fn();
+    const e = await env({ hooks: { onLinked } }, db);
+    const headers = await e.signIn();
+    const uid = await userId(e, headers);
+    const { url, requestUri, res } = await fullLink(e, headers);
+
+    expect(url.startsWith("https://fake-anthropic.test/oauth/authorize?")).toBe(true);
+    expect(new URL(url).searchParams.get("client_id")).toBe("clid_abc");
+    const par = e.fake.parParams(requestUri);
+    expect(par.scope).toBe("billing:attribution");
+    expect(par.redirect_uri).toBe(`${BASE}/claude-billing/callback`);
+    expect(par.code_challenge_method).toBe("S256");
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(DONE);
+
+    const r = await row(e, uid);
+    expect(r.status).toBe("linked");
+    expect(r.referenceType).toBe("user");
+    expect(r.connectionId).toMatch(/^ocon_/);
+    expect(r.userProfileId).toMatch(/^uprof_/);
+    expect(r.userProfileId).toBe(par.user_profile_id);
+    expect(r.linkedByUserId).toBe(uid);
+    expect(new Date(r.linkedAt).getTime()).toBe(e.clock.now());
+    // Operator mode never stores customer tokens.
+    expect(r.refreshToken ?? null).toBeNull();
+    expect(r.accessToken ?? null).toBeNull();
+
+    expect(onLinked).toHaveBeenCalledTimes(1);
+    expect(onLinked).toHaveBeenCalledWith({
+      referenceId: uid,
+      referenceType: "user",
+      userProfileId: r.userProfileId,
+      connectionId: r.connectionId,
+    });
+  });
+
+  it("concurrent /link creates exactly one profile", async () => {
+    const e = await env({}, db);
+    const headers = await e.signIn();
+    const [a, b] = await Promise.all([startLink(e, headers), startLink(e, headers)]);
+    expect(a.url).not.toBe(b.url);
+    expect(calls(e, "profiles.create")).toHaveLength(1);
+    expect(e.fake.state.profiles.size).toBe(1);
+    const r = await row(e, await userId(e, headers));
+    expect(r.status).toBe("not_linked");
+  });
+});
+
+describe("link flow", () => {
+  it("link requires session", async () => {
+    const e = await env();
+    await expect(
+      e.auth.api.claudeBillingLink({ body: { callbackURL: DONE } }),
+    ).rejects.toMatchObject({ statusCode: 401 });
+    const res = await e.auth.handler(
+      new Request(`${BASE}/claude-billing/link`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ORIGIN },
+        body: JSON.stringify({ callbackURL: DONE }),
+      }),
+    );
+    expect(res.status).toBe(401);
+    expect(calls(e, "par")).toHaveLength(0);
+  });
+
+  it("already linked", async () => {
+    const e = await env();
+    const headers = await e.signIn();
+    await fullLink(e, headers);
+    await expect(
+      e.auth.api.claudeBillingLink({ body: { callbackURL: DONE }, headers }),
+    ).rejects.toMatchObject({ statusCode: 409, body: { code: "ALREADY_LINKED" } });
+
+    // Anthropic saying the profile is already linked maps to the same error.
+    const other = await e.signIn();
+    e.fake.fail(
+      "par",
+      new Response(JSON.stringify({ error: "user_profile_already_linked" }), {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      }),
+      1,
+    );
+    await expect(
+      e.auth.api.claudeBillingLink({ body: { callbackURL: DONE }, headers: other }),
+    ).rejects.toMatchObject({ statusCode: 409, body: { code: "ALREADY_LINKED" } });
+  });
+
+  it("state replay rejected", async () => {
+    const e = await env();
+    const headers = await e.signIn();
+    const { code, state, res } = await fullLink(e, headers);
+    expect(res.headers.get("location")).toBe(DONE);
+    const again = await callback(e, { code, state, iss: ISS });
+    expect(again.status).toBe(302);
+    expect(new URL(again.headers.get("location") as string, ORIGIN).searchParams.get("error")).toBe(
+      "LINK_STATE_INVALID",
+    );
+    expect(calls(e, "token.code")).toHaveLength(1);
+  });
+
+  it("expired state", async () => {
+    const e = await env();
+    const headers = await e.signIn();
+    const { requestUri, state } = await startLink(e, headers);
+    const code = e.fake.approve(requestUri);
+    e.clock.advance(10 * MIN + 1);
+    const res = await callback(e, { code, state, iss: ISS });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`${OOPS}?error=LINK_STATE_INVALID`);
+    expect(calls(e, "token.code")).toHaveLength(0);
+    expect((await row(e, await userId(e, headers))).status).toBe("not_linked");
+  });
+
+  it("unknown state", async () => {
+    const e = await env();
+    const res = await callback(e, { code: "code_x", state: "nope", iss: ISS });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`${ORIGIN}/?error=LINK_STATE_INVALID`);
+    const none = await callback(e, { code: "code_x", iss: ISS });
+    expect(none.status).toBe(302);
+    expect(none.headers.get("location")).toBe(`${ORIGIN}/?error=LINK_STATE_INVALID`);
+    expect(calls(e, "token.code")).toHaveLength(0);
+  });
+
+  it("iss mismatch rejected", async () => {
+    const e = await env();
+    const headers = await e.signIn();
+    for (const iss of ["https://evil.test", undefined]) {
+      const { requestUri, state } = await startLink(e, headers);
+      const code = e.fake.approve(requestUri);
+      const res = await callback(e, iss ? { code, state, iss } : { code, state });
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe(`${OOPS}?error=LINK_STATE_INVALID`);
+    }
+    expect(calls(e, "token.code")).toHaveLength(0);
+    expect((await row(e, await userId(e, headers))).status).toBe("not_linked");
+  });
+
+  it("error=access_denied from Anthropic", async () => {
+    const e = await env();
+    const headers = await e.signIn();
+    const { requestUri, state } = await startLink(e, headers, {
+      callbackURL: DONE,
+      errorCallbackURL: `${OOPS}?x=1`,
+    });
+    e.fake.deny(requestUri);
+    const res = await callback(e, { error: "access_denied", state, iss: ISS });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`${OOPS}?x=1&error=LINK_DENIED`);
+
+    // Without errorCallbackURL the error goes to callbackURL.
+    const s2 = await startLink(e, headers, { callbackURL: "/done" });
+    e.fake.deny(s2.requestUri);
+    const res2 = await callback(e, { error: "access_denied", state: s2.state, iss: ISS });
+    expect(res2.headers.get("location")).toBe("/done?error=LINK_DENIED");
+  });
+
+  it("untrusted callbackURL rejected", async () => {
+    const e = await env();
+    const headers = await e.signIn();
+    for (const body of [
+      { callbackURL: "https://evil.test" },
+      { callbackURL: DONE, errorCallbackURL: "https://evil.test/x" },
+      { callbackURL: "//evil.test/x" },
+    ]) {
+      await expect(e.auth.api.claudeBillingLink({ body, headers })).rejects.toMatchObject({
+        statusCode: 400,
+      });
+    }
+    expect(calls(e, "par")).toHaveLength(0);
+    expect(calls(e, "profiles.create")).toHaveLength(0);
+  });
+
+  it("user mode ignores body.referenceId", async () => {
+    const e = await env();
+    const headers = await e.signIn();
+    const victim = await e.signIn();
+    const victimId = await userId(e, victim);
+    await startLink(e, headers, { callbackURL: DONE, referenceId: victimId });
+    expect(await row(e, victimId)).toBeNull();
+    const r = await row(e, await userId(e, headers));
+    expect(r.referenceType).toBe("user");
+  });
+
+  it("re-link after unlink reuses profile", async () => {
+    const e = await env();
+    const headers = await e.signIn();
+    const uid = await userId(e, headers);
+    await fullLink(e, headers);
+    const first = await row(e, uid);
+
+    // Simulate an unlink (Task 6 adds the endpoint).
+    e.fake.revokeConnection(first.connectionId, "revoked_by_app_owner");
+    const ctx = await e.auth.$context;
+    await ctx.adapter.update({
+      model: "claudeBillingLink",
+      where: [{ field: "id", value: first.id }],
+      update: { status: "unlinked", connectionId: null, unlinkedAt: new Date() },
+    });
+
+    const { res } = await fullLink(e, headers);
+    expect(res.headers.get("location")).toBe(DONE);
+    const second = await row(e, uid);
+    expect(second.status).toBe("linked");
+    expect(second.userProfileId).toBe(first.userProfileId);
+    expect(second.connectionId).not.toBe(first.connectionId);
+    expect(calls(e, "profiles.create")).toHaveLength(1);
+  });
+
+  it("PAR 502 non-JSON → typed error, retry later succeeds", async () => {
+    const e = await env();
+    const headers = await e.signIn();
+    e.fake.fail(
+      "par",
+      new Response("<html>502 Bad Gateway</html>", {
+        status: 502,
+        headers: { "content-type": "text/html" },
+      }),
+      1,
+    );
+    const err = await e.auth.api.claudeBillingLink({ body: { callbackURL: DONE }, headers }).then(
+      () => undefined,
+      (x: unknown) => x,
+    );
+    expect(err).toMatchObject({ statusCode: 503, body: { code: "ANTHROPIC_UNAVAILABLE" } });
+    const text = JSON.stringify((err as { body: unknown }).body);
+    expect(text).not.toMatch(/assertion|verifier|eyJ|<html>/i);
+
+    const uid = await userId(e, headers);
+    expect((await row(e, uid)).status).toBe("not_linked");
+
+    const { res } = await fullLink(e, headers);
+    expect(res.headers.get("location")).toBe(DONE);
+    expect((await row(e, uid)).status).toBe("linked");
+    expect(calls(e, "profiles.create")).toHaveLength(1);
+  });
+
+  it("redirect_uri honours basePath", async () => {
+    const e = await env({}, "memory", { basePath: "/api/v2/auth" });
+    const headers = await e.signIn();
+    const { requestUri, res } = await fullLink(e, headers);
+    expect(e.fake.parParams(requestUri).redirect_uri).toBe(
+      `${ORIGIN}/api/v2/auth/claude-billing/callback`,
+    );
+    const exchange = calls(e, "token.code")[0];
+    expect(exchange?.body.redirect_uri).toBe(`${ORIGIN}/api/v2/auth/claude-billing/callback`);
+    expect(res.headers.get("location")).toBe(DONE);
+  });
+
+  it("organization mode: authorizeCustomer false → 403", async () => {
+    const authorizeCustomer = vi.fn(() => false);
+    const e = await env({ customer: "organization", authorizeCustomer });
+    const headers = await e.signIn();
+    await expect(
+      e.auth.api.claudeBillingLink({
+        body: { callbackURL: DONE, referenceId: "org_1" },
+        headers,
+      }),
+    ).rejects.toMatchObject({ statusCode: 403, body: { code: "CUSTOMER_NOT_AUTHORIZED" } });
+    expect(authorizeCustomer).toHaveBeenCalledWith(
+      expect.objectContaining({ referenceId: "org_1", action: "link" }),
+    );
+    // No referenceId and no active organization.
+    await expect(
+      e.auth.api.claudeBillingLink({ body: { callbackURL: DONE }, headers }),
+    ).rejects.toMatchObject({ statusCode: 403, body: { code: "CUSTOMER_NOT_AUTHORIZED" } });
+    expect(calls(e, "profiles.create")).toHaveLength(0);
+
+    authorizeCustomer.mockReturnValue(true);
+    await startLink(e, headers, { callbackURL: DONE, referenceId: "org_1" });
+    const r = await row(e, "org_1");
+    expect(r.referenceType).toBe("organization");
+  });
+
+  it("token mode requests offline_access and stores encrypted refresh token", async () => {
+    const e = await env({ tokenMode: true });
+    const headers = await e.signIn();
+    const { requestUri, res } = await fullLink(e, headers);
+    expect(res.headers.get("location")).toBe(DONE);
+    expect(e.fake.parParams(requestUri).scope).toBe("billing:attribution offline_access");
+
+    const r = await row(e, await userId(e, headers));
+    const issued = [...e.fake.state.refreshTokens.keys()];
+    expect(issued).toHaveLength(1);
+    expect(r.refreshToken).toBeTruthy();
+    expect(r.refreshToken).not.toBe(issued[0]);
+    const ctx = await e.auth.$context;
+    expect(await symmetricDecrypt({ key: ctx.secret, data: r.refreshToken })).toBe(issued[0]);
+    expect(new Date(r.refreshTokenExpiresAt).getTime()).toBeGreaterThan(e.clock.now());
+    expect(r.accessToken).toBeTruthy();
+    expect(e.fake.state.accessTokens.has(r.accessToken)).toBe(false);
+    expect(new Date(r.accessTokenExpiresAt).getTime()).toBeGreaterThan(e.clock.now());
+  });
+});

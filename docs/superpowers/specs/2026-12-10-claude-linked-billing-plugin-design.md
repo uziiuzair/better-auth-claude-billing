@@ -381,9 +381,12 @@ is on. Types inferred from the server plugin.
 
 Plugin `$ERROR_CODES`: `NOT_LINKED`, `ALREADY_LINKED`, `CUSTOMER_NOT_AUTHORIZED`,
 `LINK_STATE_INVALID`, `LINK_DENIED`, `ANTHROPIC_CONFIG_ERROR`,
-`BILLING_NOT_AUTHORIZED`, `NOT_BILLABLE`, `SPEND_LIMIT_REACHED`,
-`NEEDS_RELINK`, `TOKEN_MODE_DISABLED`. Anthropic's raw error bodies are kept
-in `cause`, with tokens stripped.
+`ANTHROPIC_UNAVAILABLE`, `BILLING_NOT_AUTHORIZED`, `NOT_BILLABLE`,
+`SPEND_LIMIT_REACHED`, `NEEDS_RELINK`, `TOKEN_MODE_DISABLED`.
+`ANTHROPIC_UNAVAILABLE` (HTTP 503) is the retryable one: Anthropic
+unreachable, a 5xx, a 429, or an unconfirmed token refresh; `ANTHROPIC_CONFIG_ERROR`
+(500) is for 4xx answers that mean misconfiguration. Anthropic's raw error
+bodies are kept in `cause`, with tokens stripped.
 
 ## Testing
 

@@ -35,7 +35,7 @@
     "playground:all": "tsx playground/all.ts"
   },
   "peerDependencies": {
-    "@anthropic-ai/sdk": "*",
+    "@anthropic-ai/sdk": ">=1.18.0 <2",
     "better-auth": "^1.7.0"
   },
   "peerDependenciesMeta": {

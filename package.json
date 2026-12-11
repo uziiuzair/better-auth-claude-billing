@@ -1,7 +1,25 @@
 {
   "name": "better-auth-claude-billing",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Better Auth plugin for Claude Platform linked billing",
+  "keywords": [
+    "better-auth",
+    "better-auth-plugin",
+    "claude",
+    "anthropic",
+    "linked-billing",
+    "oauth",
+    "billing"
+  ],
+  "homepage": "https://billing-demo.uziiuzair.com/docs/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uziiuzair/better-auth-claude-billing.git"
+  },
+  "bugs": {
+    "url": "https://github.com/uziiuzair/better-auth-claude-billing/issues"
+  },
+  "author": "Uzair Hayat (https://github.com/uziiuzair)",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,

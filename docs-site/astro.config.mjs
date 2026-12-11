@@ -21,6 +21,9 @@ export default defineConfig({
       // Adds the "Your app's URL" script to every page (src/scripts/app-url.ts).
       components: { Footer: "./src/components/Footer.astro" },
       lastUpdated: false,
+      social: [
+        { icon: "github", label: "GitHub", href: "https://github.com/uziiuzair/better-auth-claude-billing" },
+      ],
       sidebar: [
         {
           label: "Start here",

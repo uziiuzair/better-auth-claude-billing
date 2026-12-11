@@ -6,6 +6,7 @@
     "pretest": "pnpm -w build",
     "test": "vitest run",
     "dev": "wrangler dev",
+    "dev:fake": "pnpm -w exec tsx demo/scripts/dev-fake.ts",
     "deploy": "pnpm -w build && wrangler deploy",
     "typecheck": "tsc --noEmit"
   },

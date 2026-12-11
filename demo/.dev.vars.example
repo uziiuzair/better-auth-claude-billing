@@ -1,0 +1,8 @@
+# Copy to .dev.vars for `pnpm dev` / `pnpm dev:fake`. Fake-mode values (the ids match the fake Anthropic).
+BETTER_AUTH_SECRET=local-dev-secret-local-dev-secret-local-dev
+ADMIN_TOKEN=local-admin
+CLAUDE_CLIENT_ID=clid_demo
+CLAUDE_ORGANIZATION_ID=00000000-0000-0000-0000-000000000000
+CLAUDE_FEDERATION_RULE_ID=fdrl_abc
+CLAUDE_CLIENT_ASSERTION_AUDIENCE=https://client.example
+CLAUDE_FEDERATION_AUDIENCE=https://fed.example

@@ -85,7 +85,13 @@ export function createApp(env: DemoEnv, deps: Deps) {
     });
   });
   admin.post("/setup", async (c) => {
-    const setup = await auth.api.claudeBillingSetup();
+    // Fake mode with a clock offset: create the key on the real clock, so the
+    // shifted clock is already past its 15 minute activation delay.
+    const setupAuth =
+      env.FAKE_ORIGIN && env.DEV_CLOCK_OFFSET_MS
+        ? createAuth({ ...env, DEV_CLOCK_OFFSET_MS: undefined }, { ...deps })
+        : auth;
+    const setup = await setupAuth.api.claudeBillingSetup();
     return c.json({
       ...setup,
       jwksUrl: setup.jwksUri,

@@ -13,6 +13,8 @@ export interface DemoEnv {
   ADMIN_TOKEN: string;
   /** Local dev and tests only: points the plugin at the fake Anthropic. */
   FAKE_ORIGIN?: string;
+  /** Local fake mode only (ignored unless FAKE_ORIGIN is set): ms added to the plugin's clock. */
+  DEV_CLOCK_OFFSET_MS?: string;
 }
 
 /** What the app needs besides env; tests inject a fake fetch and clock. */

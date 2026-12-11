@@ -7,6 +7,10 @@ import { guestLimit } from "./guest-limit";
 
 function build(env: DemoEnv, deps: Deps) {
   const fakeHosts = env.FAKE_ORIGIN ? { authHost: env.FAKE_ORIGIN, apiHost: env.FAKE_ORIGIN } : {};
+  // Fake mode only: run the plugin's clock ahead so a new signing key is already
+  // active. Never honoured in production (no FAKE_ORIGIN).
+  const devOffset = env.FAKE_ORIGIN ? Number(env.DEV_CLOCK_OFFSET_MS ?? 0) || 0 : 0;
+  const now = deps.now ?? (devOffset ? () => Date.now() + devOffset : undefined);
   return betterAuth({
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
@@ -36,7 +40,7 @@ function build(env: DemoEnv, deps: Deps) {
         profileName: () => "Demo guest",
         ...fakeHosts,
         ...(deps.fetch ? { fetch: deps.fetch } : {}),
-        ...(deps.now ? { _now: deps.now } : {}),
+        ...(now ? { _now: now } : {}),
       }),
       demoPlugin(),
     ],

@@ -35,7 +35,10 @@ function authorizePage(clientId: string, requestUri: string, scope: string) {
  &nbsp; <a id="deny" href="/_fake/deny?${esc(q.toString())}">Deny</a></p>`;
 }
 
-export async function startFakeServer(opts: { port?: number; jwksUrl?: string } = {}) {
+export async function startFakeServer(
+  opts: { port?: number; jwksUrl?: string; clockOffsetMs?: number } = {},
+) {
+  const clockOffsetMs = opts.clockOffsetMs ?? PLAYGROUND_CLOCK_OFFSET_MS;
   const fake = createFakeAnthropic({
     clientAssertionAudience: FAKE_DEFAULTS.clientAssertionAudience,
     federationAudience: FAKE_DEFAULTS.federationAudience,
@@ -52,8 +55,7 @@ export async function startFakeServer(opts: { port?: number; jwksUrl?: string } 
   });
 
   /** Keep the fake's clock on the app's playground clock (plus manual advances). */
-  const syncClock = () =>
-    fake.advance(Date.now() + PLAYGROUND_CLOCK_OFFSET_MS + manualAdvance - fake.now());
+  const syncClock = () => fake.advance(Date.now() + clockOffsetMs + manualAdvance - fake.now());
 
   const server = createServer(async (req, res) => {
     try {

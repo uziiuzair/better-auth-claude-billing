@@ -3,7 +3,8 @@
   "name": "claude-billing-demo",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-11",
-  "compatibility_flags": ["nodejs_compat"],
+  // fetch_redirect_error: the plugin calls fetch with redirect: "error" (Workers rejects it otherwise).
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

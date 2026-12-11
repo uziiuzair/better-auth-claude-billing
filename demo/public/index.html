@@ -3,12 +3,226 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Claude linked billing demo</title>
+    <title>Linked Claude billing for Better Auth: live demo</title>
+    <meta
+      name="description"
+      content="Linked billing for Better Auth: your users connect their Claude organization, and their usage is billed to them, not you. Try it in a minute, no signup."
+    />
+    <meta name="color-scheme" content="light" />
+    <link rel="preload" href="/fonts/bricolage-800.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/app.css" />
+    <script src="/app.js" defer></script>
   </head>
   <body>
+    <a class="skip" href="#app">Skip to the demo</a>
+
+    <header class="top">
+      <div class="wrap top-row">
+        <p class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          better-auth-claude-billing
+        </p>
+        <p class="pill" id="reset-pill" hidden>
+          <span class="pill-dot" aria-hidden="true"></span>
+          resets in <time id="reset-clock">30:00</time>
+        </p>
+      </div>
+    </header>
+
     <main>
-      <h1>Let your users pay for their own Claude.</h1>
-      <p>The demo page is on its way.</p>
+      <section class="intro wrap" aria-labelledby="headline">
+        <div class="intro-head">
+          <h1 id="headline">Let your users pay for their own Claude.</h1>
+          <p class="subhead">
+            Linked billing for Better Auth: your users connect their Claude organization, and their
+            usage is billed to them, not you.
+          </p>
+        </div>
+
+        <ol class="steps" id="steps" aria-label="Demo progress">
+          <li class="step" data-step="guest">
+            <span class="step-num" aria-hidden="true"><span>1</span></span>
+            <span class="step-text">
+              <strong>Be a guest</strong>
+              <span>A throwaway user, no signup. Deleted after 30 minutes.</span>
+            </span>
+            <span class="visually-hidden step-status"></span>
+          </li>
+          <li class="step" data-step="link">
+            <span class="step-num" aria-hidden="true"><span>2</span></span>
+            <span class="step-text">
+              <strong>Link Claude</strong>
+              <span>Approve on Anthropic's own page. No API key changes hands.</span>
+            </span>
+            <span class="visually-hidden step-status"></span>
+          </li>
+          <li class="step" data-step="ask">
+            <span class="step-num" aria-hidden="true"><span>3</span></span>
+            <span class="step-text">
+              <strong>Ask Claude</strong>
+              <span>The demo's server calls Claude, and the plugin adds billing.</span>
+            </span>
+            <span class="visually-hidden step-status"></span>
+          </li>
+          <li class="step" data-step="receipt">
+            <span class="step-num" aria-hidden="true"><span>4</span></span>
+            <span class="step-text">
+              <strong>Get your receipt</strong>
+              <span>Your organization paid for it. The demo paid $0.00.</span>
+            </span>
+            <span class="visually-hidden step-status"></span>
+          </li>
+        </ol>
+      </section>
+
+      <section class="stage wrap" id="app" aria-label="Live demo" tabindex="-1">
+        <!-- Left: what the app's user sees -->
+        <div class="pane app-pane">
+          <div class="pane-head">
+            <h2>What your user sees</h2>
+            <p class="who" id="who" hidden></p>
+          </div>
+
+          <div class="notice" id="notice" role="status" aria-live="polite"></div>
+
+          <div class="view" id="view-loading">
+            <p class="muted">Loading the demo…</p>
+          </div>
+
+          <!-- No guest yet -->
+          <div class="view" id="view-start" hidden>
+            <h3 class="view-title">Try it as a guest</h3>
+            <p>
+              You get a throwaway Better Auth user with no email or password. After 30 minutes it
+              is deleted with everything it made, including the link at Anthropic.
+            </p>
+            <button type="button" class="btn btn-primary" id="start-btn">Start demo</button>
+          </div>
+
+          <!-- Guest, not linked -->
+          <div class="view" id="view-link" hidden>
+            <h3 class="view-title" id="link-title">Link your Claude organization</h3>
+            <p id="link-copy">
+              You approve on Anthropic's own page. When you come back, this guest's Claude usage is
+              billed to your organization, not to the demo.
+            </p>
+            <button type="button" class="btn btn-primary" id="link-btn">Link Claude</button>
+            <p class="fine">
+              Needs a Claude Platform organization with API billing. Subscription-only Pro and Max
+              organizations can't link.
+            </p>
+          </div>
+
+          <!-- Linked: the chat -->
+          <div class="view chat" id="view-chat" hidden>
+            <section class="chat-log" id="chat-log" aria-live="polite" aria-label="Conversation with Claude">
+              <p class="chat-empty" id="chat-empty">
+                Linked. Pick a prompt or write your own. Each reply is billed to your organization.
+              </p>
+            </section>
+
+            <fieldset class="chips">
+              <legend class="visually-hidden">Prompt ideas</legend>
+              <button type="button" class="chip" data-prompt="Write a haiku about my tech stack: Cloudflare Workers, Hono, D1 and Better Auth.">Haiku about my stack</button>
+              <button type="button" class="chip" data-prompt="Roast my README in three sentences. It opens with: 'A blazingly fast, zero-config, AI-native framework for the modern web.'">Roast my README</button>
+              <button type="button" class="chip" data-prompt="Name my startup: an app whose users bring their own Claude organization and pay for their own usage. Five names, one line each.">Name my startup</button>
+            </fieldset>
+
+            <form class="composer" id="composer">
+              <label class="visually-hidden" for="prompt">Message Claude</label>
+              <textarea id="prompt" name="prompt" rows="2" maxlength="500" placeholder="Ask Claude anything" required></textarea>
+              <button type="submit" class="btn btn-primary" id="send-btn">Send</button>
+            </form>
+
+            <div class="chat-foot">
+              <p class="counter" id="counter"></p>
+              <button type="button" class="btn-quiet" id="unlink-btn">Unlink Claude</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: what the app's server sent -->
+        <section class="pane inspector" aria-labelledby="inspector-title">
+          <div class="pane-head">
+            <h2 id="inspector-title">What your server sent</h2>
+            <div class="tabs" role="tablist" aria-label="Inspector views">
+              <button type="button" role="tab" id="tab-request" aria-controls="panel-request" aria-selected="true">Request</button>
+              <button type="button" role="tab" id="tab-code" aria-controls="panel-code" aria-selected="false" tabindex="-1">Your code</button>
+            </div>
+          </div>
+
+          <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: WAI-ARIA tabs pattern makes a tabpanel focusable -->
+          <div class="panel" id="panel-request" role="tabpanel" aria-labelledby="tab-request" tabindex="0">
+            <div class="req-empty" id="req-empty">
+              <p>
+                Send a message and the request the demo's server made to Anthropic appears here,
+                exactly as sent, minus credentials.
+              </p>
+              <p>The highlighted lines are the ones that bill your organization.</p>
+            </div>
+            <div class="req" id="req" hidden>
+              <p class="req-line"><span class="method" id="req-method">POST</span> <span class="url" id="req-url"></span></p>
+              <h3 class="code-label">Headers</h3>
+              <div class="headers-box">
+                <dl class="headers" id="req-headers"></dl>
+                <details class="sdk-headers" id="req-sdk">
+                  <summary>SDK telemetry headers</summary>
+                  <dl class="headers" id="req-sdk-list"></dl>
+                </details>
+              </div>
+              <h3 class="code-label">Body</h3>
+              <pre class="json" id="req-body"></pre>
+              <p class="req-note">
+                No <code>authorization</code> header here: the demo's token never reaches your
+                browser.
+              </p>
+            </div>
+          </div>
+
+          <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: WAI-ARIA tabs pattern makes a tabpanel focusable -->
+          <div class="panel" id="panel-code" role="tabpanel" aria-labelledby="tab-code" tabindex="0" hidden>
+            <figure class="snippet">
+              <figcaption>auth.ts</figcaption>
+<pre><code><span class="t-k">export const</span> auth = betterAuth({
+  plugins: [<mark>claudeBilling({ clientId, organizationId, ... })</mark>],
+});</code></pre>
+            </figure>
+            <figure class="snippet">
+              <figcaption>Your route, with the signed-in user's request</figcaption>
+<pre><code><span class="t-k">const</span> anthropic = <span class="t-k">await</span> <mark>createBilledAnthropic(auth, { headers })</mark>;
+<span class="t-k">const</span> message = <span class="t-k">await</span> <mark>anthropic.messages.create(...)</mark>;</code></pre>
+            </figure>
+            <p class="code-note">
+              That's all of it. The plugin adds the profile header, the billing beta and
+              <code>billing_policy</code> to every request.
+            </p>
+          </div>
+
+          <div class="slot" id="receipt-region" aria-live="polite" aria-atomic="true">
+            <p class="slot-hint" id="slot-hint">Your receipt prints here.</p>
+            <article class="receipt" id="receipt" hidden aria-labelledby="receipt-title">
+              <h3 id="receipt-title">Receipt</h3>
+              <dl>
+                <div class="receipt-row"><dt>Billed to</dt><dd>the Claude organization you linked</dd></div>
+                <div class="receipt-row"><dt>Profile sent</dt><dd id="r-profile">…</dd></div>
+                <div class="receipt-row"><dt>Model</dt><dd id="r-model">…</dd></div>
+                <div class="receipt-row"><dt>Tokens in / out</dt><dd><span id="r-in">0</span> / <span id="r-out">0</span></dd></div>
+              </dl>
+              <p class="paid"><span class="paid-label">Demo paid</span> <strong>$0.00</strong></p>
+            </article>
+          </div>
+        </section>
+      </section>
     </main>
+
+    <footer class="foot wrap">
+      <p>
+        <a href="https://www.npmjs.com/package/better-auth-claude-billing">Read the README on npm</a>
+        to add linked billing to your own Better Auth app.
+      </p>
+      <p class="fine">
+        The demo stores no prompts or replies. Replies come from Claude Haiku, up to 10 per guest.
+      </p>
+    </footer>
   </body>
 </html>

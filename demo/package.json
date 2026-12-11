@@ -1,0 +1,27 @@
+{
+  "name": "better-auth-claude-billing-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pretest": "pnpm -w build",
+    "test": "vitest run",
+    "dev": "wrangler dev",
+    "deploy": "pnpm -w build && wrangler deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "better-auth": "^1.7.30",
+    "better-auth-claude-billing": "workspace:*",
+    "hono": "^5.0.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261209.1",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.11",
+    "better-sqlite3": "^13.2.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
+  }
+}

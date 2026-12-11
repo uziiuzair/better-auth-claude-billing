@@ -3,3 +3,5 @@ dist
 coverage
 .superpowers/
 playground/.data/
+demo/.dev.vars
+demo/.wrangler

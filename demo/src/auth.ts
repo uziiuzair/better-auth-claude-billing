@@ -1,0 +1,55 @@
+import { betterAuth } from "better-auth";
+import { anonymous } from "better-auth/plugins/anonymous";
+import { claudeBilling } from "better-auth-claude-billing";
+import { demoPlugin } from "./demo-plugin";
+import type { DemoEnv, Deps } from "./env";
+
+function build(env: DemoEnv, deps: Deps) {
+  const fakeHosts = env.FAKE_ORIGIN ? { authHost: env.FAKE_ORIGIN, apiHost: env.FAKE_ORIGIN } : {};
+  return betterAuth({
+    baseURL: env.BETTER_AUTH_URL,
+    secret: env.BETTER_AUTH_SECRET,
+    // D1 (in the Worker) and better-sqlite3 (in tests) are both auto-detected.
+    // biome-ignore lint/suspicious/noExplicitAny: either database shape is accepted
+    database: deps.database as any,
+    trustedOrigins: [env.BETTER_AUTH_URL],
+    rateLimit: { enabled: true },
+    // Cloudflare sets cf-connecting-ip and overwrites any client value; the
+    // default (x-forwarded-for) is client-controlled on Workers.
+    advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
+    plugins: [
+      anonymous(),
+      claudeBilling({
+        clientId: env.CLAUDE_CLIENT_ID,
+        organizationId: env.CLAUDE_ORGANIZATION_ID,
+        federationRuleId: env.CLAUDE_FEDERATION_RULE_ID,
+        clientAssertionAudience: env.CLAUDE_CLIENT_ASSERTION_AUDIENCE,
+        federationAudience: env.CLAUDE_FEDERATION_AUDIENCE,
+        ...(env.CLAUDE_SERVICE_ACCOUNT_ID
+          ? { serviceAccountId: env.CLAUDE_SERVICE_ACCOUNT_ID }
+          : {}),
+        ...(env.CLAUDE_WORKSPACE_ID ? { workspaceId: env.CLAUDE_WORKSPACE_ID } : {}),
+        // Anthropic sees this, never the guest's generated email.
+        profileName: () => "Demo guest",
+        ...fakeHosts,
+        ...(deps.fetch ? { fetch: deps.fetch } : {}),
+        ...(deps.now ? { _now: deps.now } : {}),
+      }),
+      demoPlugin(),
+    ],
+  });
+}
+
+export type DemoAuth = ReturnType<typeof build>;
+
+// One instance per deps object, so the app and its tests share caches.
+const instances = new WeakMap<Deps, DemoAuth>();
+
+export function createAuth(env: DemoEnv, deps: Deps): DemoAuth {
+  let auth = instances.get(deps);
+  if (!auth) {
+    auth = build(env, deps);
+    instances.set(deps, auth);
+  }
+  return auth;
+}

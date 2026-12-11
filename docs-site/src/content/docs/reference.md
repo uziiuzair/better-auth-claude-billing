@@ -34,6 +34,8 @@ Pass these to `claudeBilling({ ... })`.
 | `redirectPath`      | `"/claude-billing/callback"` | Must start with `/`. A custom value must also be registered on the OAuth app.                                                                                                                  |
 | `hooks`             | none                         | `onLinked`, `onUnlinked`, `onRefreshFailed`, `onBillingError`. Each gets an event with `referenceId`. A hook that throws is logged and ignored.                                                 |
 | `fetch`             | `globalThis.fetch`           | For tests and custom transports. **It must not retry**: it also carries token refreshes, and a refresh token resent outside Anthropic's 30-second window silently revokes the customer's link. |
+| `rateLimit`         | see [Rate limits](#rate-limits) | `false`, or `{ link?, status?, accessToken? }`, each `{ window, max }` (seconds, requests per client IP). `false` adds no rules of its own; Better Auth's global limit still applies. |
+| `schema`            | none                         | Rename tables and columns. See [Custom table names](#custom-table-names). |
 | `authHost`          | `https://auth.claude.com`    | Tests only.                                                                                                                                                                                    |
 | `apiHost`           | `https://api.anthropic.com`  | Tests only.                                                                                                                                                                                    |
 
@@ -41,6 +43,54 @@ Startup checks: the ID prefixes above, non-empty `organizationId` and audiences,
 `customer`, `authorizeCustomer` in organization mode, `redirectPath` starting with `/`, and a
 valid `identity`. A failed check throws an error starting `claudeBilling:` when your app
 starts.
+
+## Rate limits
+
+The plugin adds rules to Better Auth's rate limiter for the endpoints that call Anthropic or hand out tokens:
+
+| Endpoint                            | Default     | Option key    |
+| ----------------------------------- | ----------- | ------------- |
+| `POST /claude-billing/link`         | 5 per 60 s  | `link`        |
+| `GET /claude-billing/status`        | 30 per 60 s | `status`      |
+| `POST /claude-billing/access-token` | 30 per 60 s | `accessToken` |
+
+```ts
+claudeBilling({
+  // ...
+  rateLimit: { link: { window: 60, max: 10 } }, // the others keep their defaults
+});
+```
+
+Good to know:
+
+- Better Auth's limiter is **off by default outside production**. Set `rateLimit: { enabled: true }` in `betterAuth()` to try it locally.
+- It counts per client IP and path. Behind a proxy or on Cloudflare, set `advanced.ipAddress` so it sees the real IP, or every visitor shares one bucket.
+- It sees only the path, so the `status` rule counts plain reads and `?refresh=true` alike.
+- It covers HTTP requests only, not `auth.api.*` calls from your server.
+- `POST /claude-billing/unlink` and the link callback also call Anthropic but get no rule of their own; Better Auth's global limit covers them. To tighten them, or to override the plugin's rules from Better Auth's side, use `rateLimit.customRules` in `betterAuth()` with the full path, for example `"/claude-billing/unlink": { window: 60, max: 5 }`.
+
+## Custom table names
+
+Rename either table and any of its columns with the `schema` option, the same way as Better Auth's own plugins. Keys are the plugin's names; values are yours:
+
+```ts
+claudeBilling({
+  // ...
+  schema: {
+    claudeBillingLink: {
+      modelName: "claude_billing_link",
+      fields: { referenceId: "reference_id", userProfileId: "user_profile_id" },
+    },
+    claudeBillingKey: { modelName: "claude_billing_key" },
+  },
+});
+```
+
+Set it **before** you run `generate` or `migrate`. The plugin keeps using its own names in code and Better Auth maps them to yours. Renaming tables that already exist is a migration you write yourself.
+
+## Typed plugin lookup
+
+The package registers itself in Better Auth's plugin registry, so inside your own plugins or hooks `ctx.context.getPlugin("claudeBilling")` is typed. This needs `@better-auth/core` installed, which comes with `better-auth`; the package lists it as a peer dependency.
 
 ## HTTP endpoints
 

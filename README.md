@@ -271,6 +271,7 @@ const anthropic = await createBilledAnthropic(auth, { referenceId: job.organizat
 | `redirectPath`            | `"/claude-billing/callback"` | Must start with `/`. A custom value must also be registered in the Anthropic OAuth app.                                                                                                                         |
 | `hooks`                   | none                         | `onLinked`, `onUnlinked`, `onRefreshFailed`, `onBillingError`. Each receives an event with `referenceId`. A hook that throws is logged and ignored.                                                             |
 | `rateLimit`               | see below                    | `false`, or `{ link?, status?, accessToken? }`, each `{ window, max }` (seconds, requests per client IP). Overrides the plugin's rules one by one. `false` adds none; Better Auth's global limit still applies. |
+| `schema`                  | none                         | Custom table and column names: `{ claudeBillingLink?: { modelName?, fields?: { referenceId?: "reference_id", ... } }, claudeBillingKey?: ... }`. See [custom table names](#custom-table-names).                 |
 | `fetch`                   | `globalThis.fetch`           | For tests and custom transports. **It must not retry**: it also carries token refreshes, and a refresh token resent outside Anthropic's 30-second window silently revokes the customer's link.                  |
 | `authHost`, `apiHost`     | Anthropic production         | Overridable for tests only.                                                                                                                                                                                     |
 
@@ -430,6 +431,25 @@ npx auth@latest migrate    # Kysely adapter only; otherwise apply the generated 
 **Tested adapters:** memory and SQLite (via Kysely). Other adapters (Drizzle, Prisma, MongoDB, other SQL dialects) go through the same Better Auth adapter interface and are expected to work, but are not tested here.
 
 **Both modes need an adapter whose `updateMany` returns the number of rows changed.** Linking, unlinking and the status reconcile are conditional `updateMany` calls whose count decides who won a race (and fires hooks once); in token mode the refresh lock is one too. With an adapter that returns no count, every link would look lost. Better Auth's built-in adapters return counts. The plugin checks for `updateMany` at startup in token mode only.
+
+### Custom table names
+
+To fit your naming scheme, rename either table and any of its columns with the `schema` option, as with Better Auth's own plugins. Keys are the plugin's names; values are yours:
+
+```ts
+claudeBilling({
+  // ...
+  schema: {
+    claudeBillingLink: {
+      modelName: "claude_billing_link",
+      fields: { referenceId: "reference_id", userProfileId: "user_profile_id" },
+    },
+    claudeBillingKey: { modelName: "claude_billing_key" },
+  },
+});
+```
+
+Set it before you run `generate` or `migrate`. The plugin still uses its own names in code, and Better Auth maps them to yours. Changing names on a database that already has the tables is a rename you migrate yourself.
 
 ## Live smoke test
 

@@ -30,7 +30,8 @@ export async function makeAuth(
   authOptions: AuthOptions = {},
 ) {
   const fake = createFakeAnthropic();
-  const database = db === "sqlite" ? new Database(":memory:") : memoryAdapter(memoryTables());
+  const sqlite = db === "sqlite" ? new Database(":memory:") : undefined;
+  const database = sqlite ?? memoryAdapter(memoryTables());
   const isOrg = opts.customer === "organization";
   /** A Better Auth instance with its own plugin instance (own caches, breaker). */
   const instance = (extra: Partial<ClaudeBillingOptions> = {}, authExtra: AuthOptions = {}) => {
@@ -88,6 +89,8 @@ export async function makeAuth(
     fake,
     signIn,
     clock: { now: fake.now, advance: fake.advance },
+    /** The raw SQLite database (`"sqlite"` only), for checking physical table and column names. */
+    sqlite,
     /** A second server on the same database and fake (another process, in effect). */
     twin: instance,
   };

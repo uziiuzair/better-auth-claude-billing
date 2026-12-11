@@ -1,4 +1,5 @@
 import type { BetterAuthPlugin } from "better-auth";
+import { mergeSchema } from "better-auth/db";
 import { billingEndpoints, CLAUDE_BILLING_OPTIONS } from "./billing/context";
 import { CLAUDE_BILLING_ERROR_CODES } from "./errors";
 import { identityEndpoints } from "./identity/routes";
@@ -14,7 +15,8 @@ export const claudeBilling = (options: ClaudeBillingOptions) => {
   const opts = resolveOptions(options);
   const plugin = {
     id: "claudeBilling",
-    schema: claudeBillingSchema,
+    // Applies the app's `modelName` / `fieldName` overrides, like Better Auth's own plugins.
+    schema: mergeSchema(claudeBillingSchema, opts.schema),
     init(context) {
       // The refresh lock is a conditional updateMany; fail at startup, not on first refresh.
       if (opts.tokenMode) assertTokenModeAdapter({ context });

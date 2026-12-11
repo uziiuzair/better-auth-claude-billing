@@ -1,3 +1,6 @@
+import type { InferOptionSchema } from "better-auth";
+import type { claudeBillingSchema } from "./schema";
+
 export type ClaudeBillingAction = "link" | "unlink" | "status" | "access-token" | "bill";
 
 export interface AuthorizeCustomerInput {
@@ -78,6 +81,12 @@ export interface ClaudeBillingOptions {
    * enabled. `false` adds none (Better Auth's global limit still applies).
    */
   rateLimit?: false | ClaudeBillingRateLimit;
+  /**
+   * Custom table and column names: `modelName` per table, a column name per field,
+   * e.g. `{ claudeBillingLink: { modelName: "claude_billing_link", fields: { referenceId: "reference_id" } } }`.
+   * The plugin keeps using the logical names; Better Auth maps them.
+   */
+  schema?: InferOptionSchema<typeof claudeBillingSchema>;
   /** For tests and custom transports. */
   fetch?: typeof fetch;
   /** Default `https://auth.claude.com`. Overridable for tests only. */

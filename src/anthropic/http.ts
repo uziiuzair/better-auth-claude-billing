@@ -121,8 +121,19 @@ function errorCodeOf(body: unknown): string | undefined {
   return typeof t === "string" ? t : undefined;
 }
 
+/** Anthropic's own explanation (OAuth `error_description` or API `error.message`), shortened. */
+function describe(body: unknown): string | undefined {
+  const b = obj(body);
+  const d = b.error_description ?? obj(b.error).message;
+  if (typeof d !== "string" || !d.trim()) return undefined;
+  // Never echo anything that looks like a token or assertion.
+  const clean = d.replace(/[A-Za-z0-9_-]{40,}(\.[A-Za-z0-9_-]+)*/g, "[redacted]").trim();
+  return clean.length > 200 ? `${clean.slice(0, 200)}…` : clean;
+}
+
 function fail(what: string, a: Answer): never {
   const code = errorCodeOf(a.body);
+  const detail = a.json ? describe(a.body) : undefined;
   // A non-JSON body could echo our form (refresh token, assertion): never keep it.
   const cause = a.json
     ? { status: a.status, body: redact(a.body) }
@@ -130,12 +141,12 @@ function fail(what: string, a: Answer): never {
   // Rate limited: retryable, not a misconfiguration.
   if (a.status >= 400 && a.status < 500 && a.status !== 429) {
     throw new ClaudeBillingError("ANTHROPIC_CONFIG_ERROR", {
-      message: `Anthropic rejected ${what} (${a.status}${code ? ` ${code}` : ""})`,
+      message: `Anthropic rejected ${what} (${a.status}${code ? ` ${code}` : ""})${detail ? `: ${detail}` : ""}`,
       cause,
     });
   }
   throw new ClaudeBillingError("ANTHROPIC_UNAVAILABLE", {
-    message: `Anthropic failed ${what} (${a.status}${code ? ` ${code}` : ""})`,
+    message: `Anthropic failed ${what} (${a.status}${code ? ` ${code}` : ""})${detail ? `: ${detail}` : ""}`,
     cause,
   });
 }

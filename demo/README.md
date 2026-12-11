@@ -79,82 +79,92 @@ Your Worker will live at `https://claude-billing-demo.<your-subdomain>.workers.d
 exact URL as the `BETTER_AUTH_URL` var in `wrangler.jsonc` (replacing `http://localhost:8787`).
 No trailing slash. You should see no other changes needed in that file.
 
-### 3. Create the OAuth app and the service account
+### 3. Create the OAuth app
 
-In the Anthropic Console, create these two now. The federation issuer and rule come later,
-in step 6, because the issuer's JWKS URL only serves a key once `/admin/setup` has made one.
+In the Anthropic Console (https://platform.claude.com/settings/oauth-apps), click **Create**.
 
-1. **OAuth app.** Redirect URI: `https://<your-host>/api/auth/claude-billing/callback`
-   (it must match exactly). Note its client id (`clid_...`) and its **Expected audience**.
-2. **Service account** in your default workspace. Note its id (`svac_...`) and the workspace
-   id (`wrkspc_...`) if you want to set them.
+1. **Redirect URI:** `https://<your-host>/api/auth/claude-billing/callback` (exact match, no
+   trailing slash).
+2. Under **What the app can do**, choose **Bill and link to organizations**, accept the terms,
+   and click **Continue**.
+3. On the two authentication dialogs, click **Skip for now**. Steps 6 and 7 fill them in.
+4. Copy the **Client ID** (`clid_...`) and add yourself under **Test users**.
 
-Also note your organization UUID.
-
-You should see, in your notes: a client id starting `clid_`, the OAuth app's expected
-audience (a URL), your organization UUID, and a service account id starting `svac_`.
+You should see the app's page, status **Testing**. No client secret is needed; if the Console
+shows you one, don't store it anywhere.
 
 ### 4. Set the secrets
 
 Run each command; wrangler asks you to paste the value. You should see `Success` each time.
-The federation rule does not exist yet, so its two secrets get placeholders now
-(`fdrl_pending` and `pending`); step 6 replaces them.
+Values you don't have yet get placeholders now (they must still look right: `fdrl_pending`,
+`pending`, the all-zero UUID); step 8 replaces them.
 
 ```sh
-npx wrangler secret put BETTER_AUTH_SECRET             # any long random string (32+ chars)
-npx wrangler secret put ADMIN_TOKEN                    # any long random string; guards /admin/*
-npx wrangler secret put CLAUDE_CLIENT_ID               # clid_...
-npx wrangler secret put CLAUDE_ORGANIZATION_ID         # your organization UUID
-npx wrangler secret put CLAUDE_CLIENT_ASSERTION_AUDIENCE  # the OAuth app's Expected audience
-npx wrangler secret put CLAUDE_FEDERATION_RULE_ID      # placeholder for now: fdrl_pending
-npx wrangler secret put CLAUDE_FEDERATION_AUDIENCE     # placeholder for now: pending
-npx wrangler secret put CLAUDE_SERVICE_ACCOUNT_ID      # optional: svac_...
-npx wrangler secret put CLAUDE_WORKSPACE_ID            # optional: wrkspc_...
+npx wrangler secret put BETTER_AUTH_SECRET                # any long random string (32+ chars)
+npx wrangler secret put ADMIN_TOKEN                       # any long random string; guards /admin/*
+npx wrangler secret put CLAUDE_CLIENT_ID                  # clid_... from step 3
+npx wrangler secret put CLAUDE_ORGANIZATION_ID            # placeholder: 00000000-0000-0000-0000-000000000000
+npx wrangler secret put CLAUDE_CLIENT_ASSERTION_AUDIENCE  # placeholder: pending
+npx wrangler secret put CLAUDE_FEDERATION_RULE_ID         # placeholder: fdrl_pending
+npx wrangler secret put CLAUDE_FEDERATION_AUDIENCE        # placeholder: pending
 ```
 
 If the Worker does not exist yet, wrangler offers to create it; say yes.
 
-### 5. Deploy
+### 5. Deploy, create the tables and the signing key
 
 ```sh
 pnpm run deploy
+curl -X POST https://<your-host>/admin/migrate -H "Authorization: Bearer <ADMIN_TOKEN>"
+curl -X POST https://<your-host>/admin/setup   -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
-You should see the Worker's `workers.dev` URL. It must equal `BETTER_AUTH_URL`.
+You should see your URL from the deploy, `{"ok":true,...}` from migrate, and JSON with
+`issuer`, `jwksUri` and `activeFrom` from setup. Both calls are safe to repeat. If setup
+answers `BAD_BETTER_AUTH_URL`, step 2 was missed: set the https URL, deploy, repeat.
+Open the `jwksUri` in a browser: you should see a `keys` array with one key.
 
-### 6. Create the tables and the signing key, then register it
+### 6. Connect workload: issuer, service account, federation rule
 
-Do these in this order.
+In the Console's workload identity page (https://platform.claude.com/keys/workload-identity),
+run **Connect workload**:
 
-1. Create the tables and the signing key, using your `ADMIN_TOKEN`:
+1. **Issuer URL:** the `issuer` from step 5 (`https://<your-host>/api/auth/claude-billing`).
+2. **JWKS source:** **Explicit URL**, the `jwksUri` from step 5.
+3. **Service account:** a new one (it lands in the **Default** workspace).
+4. **Federation rule:** subject `better-auth-claude-billing`, an audience you choose (for
+   example `https://api.anthropic.com`), scope `workspace:developer`.
 
-   ```sh
-   curl -X POST https://<your-host>/admin/migrate -H "Authorization: Bearer <ADMIN_TOKEN>"
-   curl -X POST https://<your-host>/admin/setup   -H "Authorization: Bearer <ADMIN_TOKEN>"
-   ```
+You should see the rule id (`fdrl_...`) and the service account id (`svac_...`). Note both,
+and the audience you typed.
 
-   You should see `{"ok":true,...}` from the first, and JSON containing `jwksUrl` from the
-   second. Both calls are safe to repeat. If setup answers `BAD_BETTER_AUTH_URL`, step 2
-   was missed: set the https URL, deploy again, and repeat.
+### 7. Finish the OAuth app
 
-2. Open the `jwksUrl` in a browser. You should see a JSON object with a `keys` array
-   holding one key.
+Back on the OAuth app's page:
 
-3. In the Console, create a **federation issuer** of type `explicit_url` with that
-   `jwksUrl` (it is `https://<your-host>/api/auth/claude-billing/jwks`).
+1. **Client authentication** tab: identity provider = the issuer from step 6, subject pattern
+   `better-auth-claude-billing`, **Save**. The tab now shows **Expected audience**: note it.
+2. Same tab, **Operator service account**: choose the service account from step 6, **Save**.
+3. **API authentication**: set the **workspace for connection tokens** to the **Default**
+   workspace, **Save**. Without it, linking fails at the very end with
+   `no workspace is set for the tokens of this app's connections`.
 
-4. In the Console, create a **federation rule** for the service account, on that issuer,
-   scope `workspace:developer`. Note its id (`fdrl_...`) and its audience.
+Also note your organization UUID (Console settings).
 
-5. Replace the two placeholders:
+### 8. Replace the placeholders
 
-   ```sh
-   npx wrangler secret put CLAUDE_FEDERATION_RULE_ID    # the rule's fdrl_...
-   npx wrangler secret put CLAUDE_FEDERATION_AUDIENCE   # the rule's audience
-   ```
+```sh
+npx wrangler secret put CLAUDE_ORGANIZATION_ID            # your organization UUID
+npx wrangler secret put CLAUDE_CLIENT_ASSERTION_AUDIENCE  # Expected audience from step 7
+npx wrangler secret put CLAUDE_FEDERATION_RULE_ID         # fdrl_... from step 6
+npx wrangler secret put CLAUDE_FEDERATION_AUDIENCE        # the rule's audience from step 6
+npx wrangler secret put CLAUDE_SERVICE_ACCOUNT_ID         # optional: svac_... from step 6
+```
 
-   You should see `Success` each time. Each secret change redeploys the Worker; nothing
-   else needs repeating.
+You should see `Success` each time. Each secret change goes live at once; no redeploy.
+
+If something fails later, the error on the page and the Worker's logs
+(`npx wrangler tail`, lines starting `claudeBilling:`) carry Anthropic's own reason.
 
 ### 7. Wait 15 minutes
 
@@ -174,4 +184,7 @@ URL and run through the demo: Start demo, link, send a message, unlink.
   plan (50) a run gets through only a handful of guests and the rest wait for the next
   run; nothing is lost, but cleanup lags under load.
 - At most 5 guests per IP per hour. There is no CAPTCHA.
+- Until the OAuth app is published, only its Test users can link. Publishing needs a DNS TXT
+  record on your homepage's domain, which `*.workers.dev` cannot take: use your own domain
+  (a `routes` entry with `custom_domain: true` in `wrangler.jsonc`).
 - Operator mode only (no token mode).

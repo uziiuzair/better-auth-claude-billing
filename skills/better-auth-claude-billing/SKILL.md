@@ -1,4 +1,5 @@
 ---
+
 name: better-auth-claude-billing
 description: Use when adding "Link your Claude account" / Claude Platform linked billing to an app that uses Better Auth, when wiring better-auth-claude-billing (claudeBilling, createBilledAnthropic, claudeBillingClient), or when debugging its errors such as ANTHROPIC_CONFIG_ERROR, NOT_LINKED, BILLING_NOT_AUTHORIZED, "redirect_uri is not registered" or "No active Claude billing signing key".
 ---
@@ -11,12 +12,12 @@ the integration recipe. Full reference: the package README.
 
 ## 1. Decide who pays
 
-| The app's customer is | `customer` option | Bill a request with |
-|---|---|---|
-| A user | `"user"` (default) | `{ headers }` |
-| A team (Better Auth `organization` plugin), the active one | `"organization"` | `{ headers }` |
-| A team named in the URL | `"organization"` | `{ headers, referenceId: params.teamId }` |
-| Anyone, from a job with no session | either | `{ referenceId }` from your database only |
+| The app's customer is                                      | `customer` option  | Bill a request with                       |
+| ---------------------------------------------------------- | ------------------ | ----------------------------------------- |
+| A user                                                     | `"user"` (default) | `{ headers }`                             |
+| A team (Better Auth `organization` plugin), the active one | `"organization"`   | `{ headers }`                             |
+| A team named in the URL                                    | `"organization"`   | `{ headers, referenceId: params.teamId }` |
+| Anyone, from a job with no session                         | either             | `{ referenceId }` from your database only |
 
 Ask the developer only if this is unclear from the code.
 
@@ -27,12 +28,12 @@ Ask the developer only if this is unclear from the code.
 import { claudeBilling } from "better-auth-claude-billing";
 
 claudeBilling({
-  clientId: env.CLAUDE_CLIENT_ID,                       // clid_...
-  organizationId: env.CLAUDE_ORGANIZATION_ID,           // the app owner's Anthropic org UUID
-  federationRuleId: env.CLAUDE_FEDERATION_RULE_ID,      // fdrl_...
-  serviceAccountId: env.CLAUDE_SERVICE_ACCOUNT_ID,      // svac_... (optional)
+  clientId: env.CLAUDE_CLIENT_ID, // clid_...
+  organizationId: env.CLAUDE_ORGANIZATION_ID, // the app owner's Anthropic org UUID
+  federationRuleId: env.CLAUDE_FEDERATION_RULE_ID, // fdrl_...
+  serviceAccountId: env.CLAUDE_SERVICE_ACCOUNT_ID, // svac_... (optional)
   clientAssertionAudience: env.CLAUDE_CLIENT_ASSERTION_AUDIENCE, // the app's "Expected audience"
-  federationAudience: env.CLAUDE_FEDERATION_AUDIENCE,   // the federation rule's audience
+  federationAudience: env.CLAUDE_FEDERATION_AUDIENCE, // the federation rule's audience
   // organization mode only; must return exactly true
   customer: "organization",
   authorizeCustomer: async ({ user, referenceId, action }) => {
@@ -64,7 +65,7 @@ import { claudeBillingClient } from "better-auth-claude-billing/client";
 // createAuthClient({ plugins: [claudeBillingClient()] })
 
 await authClient.claudeBilling.link({ callbackURL: "/settings/billing" }); // navigates away
-await authClient.claudeBilling.status();          // { status: "not_linked" | "linked" | ... }
+await authClient.claudeBilling.status(); // { status: "not_linked" | "linked" | ... }
 await authClient.claudeBilling.unlink();
 // organization mode: link/unlink({ referenceId }), status({ query: { referenceId } })
 ```
@@ -90,8 +91,8 @@ skips customers who can't be billed.
 export function billingErrorCode(err: unknown): string | undefined {
   const e = err as any;
   for (const x of [e, e?.cause]) if (x?.name === "ClaudeBillingError") return x.code; // before sending
-  if (typeof e?.body?.code === "string") return e.body.code;                           // auth.api.* APIError
-  const anthropicCode = e?.error?.error?.details?.error_code;                         // SDK APIError
+  if (typeof e?.body?.code === "string") return e.body.code; // auth.api.* APIError
+  const anthropicCode = e?.error?.error?.details?.error_code; // SDK APIError
   return {
     user_profile_billing_not_authorized: "BILLING_NOT_AUTHORIZED",
     user_profile_not_billable: "NOT_BILLABLE",
@@ -100,14 +101,14 @@ export function billingErrorCode(err: unknown): string | undefined {
 }
 ```
 
-| Code | Show the customer |
-|---|---|
-| `NOT_LINKED`, `NEEDS_RELINK` | "Link your Claude account" |
-| `NOT_BILLABLE`, `BILLING_NOT_AUTHORIZED` | "Your Claude organization can't be billed (it must pay Anthropic directly)" |
-| `SPEND_LIMIT_REACHED` | "Your organization's Claude spend limit is reached" |
-| `CUSTOMER_NOT_AUTHORIZED` | 403 |
-| `ANTHROPIC_UNAVAILABLE` | retry later |
-| `ANTHROPIC_CONFIG_ERROR` | the developer's setup is wrong; the message (and the server log line starting `claudeBilling:`) carries Anthropic's reason |
+| Code                                     | Show the customer                                                                                                          |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `NOT_LINKED`, `NEEDS_RELINK`             | "Link your Claude account"                                                                                                 |
+| `NOT_BILLABLE`, `BILLING_NOT_AUTHORIZED` | "Your Claude organization can't be billed (it must pay Anthropic directly)"                                                |
+| `SPEND_LIMIT_REACHED`                    | "Your organization's Claude spend limit is reached"                                                                        |
+| `CUSTOMER_NOT_AUTHORIZED`                | 403                                                                                                                        |
+| `ANTHROPIC_UNAVAILABLE`                  | retry later                                                                                                                |
+| `ANTHROPIC_CONFIG_ERROR`                 | the developer's setup is wrong; the message (and the server log line starting `claudeBilling:`) carries Anthropic's reason |
 
 ## 6. Hand the developer this setup list
 
@@ -142,13 +143,13 @@ OAuth client secret is not needed.
 
 ## Common mistakes
 
-| Symptom | Cause |
-|---|---|
-| `No active Claude billing signing key` | Setup not run, or less than 15 minutes since it ran |
-| `redirect_uri is not registered for this client` | Console redirect URI differs (domain changed, trailing slash, wrong app) |
-| Callback fails: `unauthorized_client: no workspace is set for the tokens of this app's connections` | Step 4's connection-token workspace not set on the app |
-| Can't find "Expected audience" | Client authentication tab not configured and saved yet |
-| `invalid_client` / assertion rejected | Subject pattern ≠ `better-auth-claude-billing`, or issuer URL ≠ `<base>/claude-billing` |
-| Operator token exchange rejected | Federation rule subject/audience ≠ plugin's subject / `federationAudience`, or wrong `fdrl_` id |
-| Can't publish the app | Homepage on a shared host (`*.workers.dev`) can't take the DNS TXT record |
-| A team is billed for another team's chat | `referenceId` taken from input without `headers` |
+| Symptom                                                                                             | Cause                                                                                           |
+| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `No active Claude billing signing key`                                                              | Setup not run, or less than 15 minutes since it ran                                             |
+| `redirect_uri is not registered for this client`                                                    | Console redirect URI differs (domain changed, trailing slash, wrong app)                        |
+| Callback fails: `unauthorized_client: no workspace is set for the tokens of this app's connections` | Step 4's connection-token workspace not set on the app                                          |
+| Can't find "Expected audience"                                                                      | Client authentication tab not configured and saved yet                                          |
+| `invalid_client` / assertion rejected                                                               | Subject pattern ≠ `better-auth-claude-billing`, or issuer URL ≠ `<base>/claude-billing`         |
+| Operator token exchange rejected                                                                    | Federation rule subject/audience ≠ plugin's subject / `federationAudience`, or wrong `fdrl_` id |
+| Can't publish the app                                                                               | Homepage on a shared host (`*.workers.dev`) can't take the DNS TXT record                       |
+| A team is billed for another team's chat                                                            | `referenceId` taken from input without `headers`                                                |

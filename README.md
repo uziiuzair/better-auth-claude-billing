@@ -50,6 +50,12 @@ pnpm add @anthropic-ai/sdk
 
 Peer dependencies: `better-auth` `^1.7.0`; `@anthropic-ai/sdk` `>=1.18.0 <2`, optional. The billed client relies on SDK middleware, and 1.18.0 is the first version that does not retry errors thrown from middleware (that is what keeps token refreshes from being retried).
 
+`@better-auth/core` `^1.7.0` is a peer too. `better-auth` already depends on it, and the plugin's types use it to register the plugin, so `ctx.context.getPlugin("claudeBilling")` is typed. With pnpm's strict layout, add it to your app if your package manager does not install peers for you:
+
+```sh
+pnpm add @better-auth/core
+```
+
 ## Quick start
 
 ```ts

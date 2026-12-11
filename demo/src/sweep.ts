@@ -1,22 +1,31 @@
 /**
- * The 30-minute sweep (Cron Trigger). Per guest, not a global wipe: only users
- * older than 30 minutes go, so a fresh guest is never swept mid-OAuth or
- * mid-chat. Each guest's Anthropic link is unlinked first; when that fails
- * only the link row is kept, and later sweeps retry it as an orphan.
+ * The guest sweep (Cron Trigger, every 5 minutes). Per guest, not a global
+ * wipe: only users older than 30 minutes go, so a fresh guest is never swept
+ * mid-OAuth or mid-chat. Each guest's Anthropic link is unlinked first; when
+ * that fails only the link row is kept, and later sweeps retry it as an orphan.
  * `claudeBillingKey` (the signing keys) is never touched.
+ *
+ * Robust by construction: the cheap cleanups run first, each guest and each
+ * orphan is handled in its own try/catch, and a run touches at most BATCH
+ * guests and BATCH orphans so it stays inside D1's per-invocation query
+ * limit. Anything left over waits for the next run.
  */
 import { GUEST_LIFETIME_MS } from "./app";
 import type { DemoAuth } from "./auth";
 
 const VERIFICATION_TTL_MS = 30 * 60_000;
 const GUEST_IP_TTL_MS = 60 * 60_000;
-/** Rows per pass (the adapter's default is 100). Any excess waits for the next run. */
-const BATCH = 500;
+/** Better Auth's rate-limit rows key on the raw IP; their windows are seconds long. */
+const RATE_LIMIT_TTL_MS = 60 * 60_000;
+/** Guests (and orphan links) per run: about 6-8 D1 queries each, plus an Anthropic call. */
+export const BATCH = 25;
 
 export interface SweepResult {
   deletedGuests: number;
   unlinked: number;
   pendingUnlinks: number;
+  /** Guests, orphans or cleanups that threw this run; retried next run. */
+  errors: number;
 }
 
 interface Link {
@@ -36,8 +45,11 @@ function errorCode(err: unknown): string {
 }
 
 /**
- * Unlinks the link's customer at Anthropic when needed, then deletes the row.
- * Returns whether the row is gone; on failure it is kept and logged.
+ * Unlinks the link's customer at Anthropic, then deletes the row. Rows already
+ * `unlinked` locally still get the call: the package can mark a row unlinked
+ * without telling Anthropic (a billing refusal), and the endpoint is
+ * idempotent for those. Returns whether the row is gone; on failure it is
+ * kept and logged.
  */
 async function unlinkAndDelete(
   auth: DemoAuth,
@@ -46,10 +58,12 @@ async function unlinkAndDelete(
   now: number,
 ): Promise<{ deleted: boolean; unlinked: boolean }> {
   let unlinked = false;
-  if (link.userProfileId && link.status !== "unlinked") {
+  if (link.userProfileId) {
     try {
-      await auth.api.claudeBillingUnlinkCustomer({ body: { referenceId: link.referenceId } });
-      unlinked = true;
+      const r = await auth.api.claudeBillingUnlinkCustomer({
+        body: { referenceId: link.referenceId },
+      });
+      unlinked = r.status === "unlinked";
     } catch (err) {
       console.warn("sweep: unlink failed", {
         referenceId: link.referenceId,
@@ -68,58 +82,90 @@ async function unlinkAndDelete(
 
 export async function sweep(auth: DemoAuth, now: number): Promise<SweepResult> {
   const ctx = await auth.$context;
-  let unlinked = 0;
-  let pendingUnlinks = 0;
+  const result: SweepResult = { deletedGuests: 0, unlinked: 0, pendingUnlinks: 0, errors: 0 };
+  const attempt = async (what: string, fn: () => Promise<unknown>): Promise<void> => {
+    try {
+      await fn();
+    } catch (err) {
+      result.errors++;
+      console.error(`sweep: ${what} failed`, err);
+    }
+  };
+  const older = (ms: number) => new Date(now - ms);
+
+  // Cheap cleanups first, so they run even if the guest pass cannot finish.
+  await attempt("verification cleanup", () =>
+    ctx.adapter.deleteMany({
+      model: "verification",
+      where: [{ field: "createdAt", operator: "lt", value: older(VERIFICATION_TTL_MS) }],
+    }),
+  );
+  await attempt("guest-IP cleanup", () =>
+    ctx.adapter.deleteMany({
+      model: "demoGuestIp",
+      where: [{ field: "createdAt", operator: "lt", value: older(GUEST_IP_TTL_MS) }],
+    }),
+  );
+  await attempt("rate-limit cleanup", () =>
+    ctx.adapter.deleteMany({
+      model: "rateLimit",
+      where: [{ field: "lastRequest", operator: "lt", value: now - RATE_LIMIT_TTL_MS }],
+    }),
+  );
+
   // Link rows that already failed this run: counted, not retried until next run.
   const failed = new Set<string>();
+  const cutoff = older(GUEST_LIFETIME_MS);
 
   const guests = await ctx.adapter.findMany<{ id: string }>({
     model: "user",
     limit: BATCH,
-    where: [{ field: "createdAt", operator: "lt", value: new Date(now - GUEST_LIFETIME_MS) }],
+    where: [{ field: "createdAt", operator: "lt", value: cutoff }],
+    sortBy: { field: "createdAt", direction: "asc" },
   });
   for (const { id } of guests) {
-    const link = await ctx.adapter.findOne<Link>({
-      model: "claudeBillingLink",
-      where: [{ field: "referenceId", value: id }],
+    await attempt("guest", async () => {
+      const link = await ctx.adapter.findOne<Link>({
+        model: "claudeBillingLink",
+        where: [{ field: "referenceId", value: id }],
+      });
+      if (link) {
+        const r = await unlinkAndDelete(auth, ctx, link, now);
+        if (r.unlinked) result.unlinked++;
+        if (!r.deleted) failed.add(link.id);
+      }
+      // No visitor keeps access, whatever happened at Anthropic. Children first.
+      for (const model of ["session", "account", "demoUsage"]) {
+        await ctx.adapter.deleteMany({ model, where: [{ field: "userId", value: id }] });
+      }
+      await ctx.adapter.delete({ model: "user", where: [{ field: "id", value: id }] });
+      result.deletedGuests++;
     });
-    if (link) {
-      const r = await unlinkAndDelete(auth, ctx, link, now);
-      if (r.unlinked) unlinked++;
-      if (!r.deleted) failed.add(link.id);
-    }
-    // No visitor keeps access, whatever happened at Anthropic. Children first.
-    for (const model of ["session", "account", "demoUsage"]) {
-      await ctx.adapter.deleteMany({ model, where: [{ field: "userId", value: id }] });
-    }
-    await ctx.adapter.delete({ model: "user", where: [{ field: "id", value: id }] });
   }
 
   // Orphans: link rows whose guest is gone (an earlier unlink failed). Retry.
-  const links = await ctx.adapter.findMany<Link>({ model: "claudeBillingLink", limit: BATCH });
+  // Only links older than 30 minutes are scanned (their guest is past its
+  // lifetime too); a younger orphan is picked up once it ages past the cutoff.
+  const links = await ctx.adapter.findMany<Link>({
+    model: "claudeBillingLink",
+    limit: BATCH,
+    where: [{ field: "createdAt", operator: "lt", value: cutoff }],
+    sortBy: { field: "createdAt", direction: "asc" },
+  });
+  result.pendingUnlinks += failed.size;
   for (const link of links) {
-    if (failed.has(link.id)) {
-      pendingUnlinks++;
-      continue;
-    }
-    const user = await ctx.adapter.findOne({
-      model: "user",
-      where: [{ field: "id", value: link.referenceId }],
+    if (failed.has(link.id)) continue;
+    await attempt("orphan link", async () => {
+      const user = await ctx.adapter.findOne({
+        model: "user",
+        where: [{ field: "id", value: link.referenceId }],
+      });
+      if (user) return;
+      const r = await unlinkAndDelete(auth, ctx, link, now);
+      if (r.unlinked) result.unlinked++;
+      if (!r.deleted) result.pendingUnlinks++;
     });
-    if (user) continue;
-    const r = await unlinkAndDelete(auth, ctx, link, now);
-    if (r.unlinked) unlinked++;
-    if (!r.deleted) pendingUnlinks++;
   }
 
-  await ctx.adapter.deleteMany({
-    model: "verification",
-    where: [{ field: "createdAt", operator: "lt", value: new Date(now - VERIFICATION_TTL_MS) }],
-  });
-  await ctx.adapter.deleteMany({
-    model: "demoGuestIp",
-    where: [{ field: "createdAt", operator: "lt", value: new Date(now - GUEST_IP_TTL_MS) }],
-  });
-
-  return { deletedGuests: guests.length, unlinked, pendingUnlinks };
+  return result;
 }

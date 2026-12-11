@@ -284,7 +284,7 @@ function tick() {
   const secs = (s.resetsAt - Date.now()) / 1000;
   $("reset-clock").textContent = mmss(secs);
   pill.classList.toggle("is-low", secs <= 120);
-  // The sweep runs every 30 minutes, so a guest can outlive its timer a little.
+  // The sweep runs every 5 minutes, so a guest can outlive its timer a little.
   if (secs <= 0 && !refreshedAtZero) {
     refreshedAtZero = true;
     setTimeout(() => {

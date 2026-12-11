@@ -21,12 +21,9 @@ async function hashIp(secret: string, ip: string): Promise<string> {
   return Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Cloudflare sets cf-connecting-ip and overwrites any client value; nothing else is trusted. */
 function clientIp(headers: Headers | undefined): string {
-  return (
-    headers?.get("cf-connecting-ip")?.trim() ||
-    headers?.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown"
-  );
+  return headers?.get("cf-connecting-ip")?.trim() || "unknown";
 }
 
 /** A `hooks.before` middleware for `/sign-in/anonymous`. */

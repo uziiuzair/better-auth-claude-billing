@@ -2,10 +2,17 @@ import { getMigrations } from "better-auth/db/migration";
 import { Hono } from "hono";
 import { createAuth, type DemoAuth } from "./auth";
 import type { DemoEnv, Deps } from "./env";
-import { MESSAGE_CAP, messageRoutes } from "./message";
+import { MESSAGE_CAP, messageRoutes, toFailure } from "./message";
 
 export { MESSAGE_CAP };
 export const GUEST_LIFETIME_MS = 30 * 60_000;
+
+/** On every Worker-served response (static assets get theirs from public/_headers). */
+const SECURITY_HEADERS: [string, string][] = [
+  ["X-Content-Type-Options", "nosniff"],
+  ["X-Frame-Options", "DENY"],
+  ["Referrer-Policy", "strict-origin-when-cross-origin"],
+];
 
 /** Constant-time string compare: hash both sides, then compare every byte. */
 async function safeEqual(a: string, b: string): Promise<boolean> {
@@ -42,6 +49,20 @@ export function createApp(env: DemoEnv, deps: Deps) {
   const auth = createAuth(env, deps);
   const now = deps.now ?? Date.now;
   const app = new Hono();
+
+  app.use(async (c, next) => {
+    await next();
+    // Rebuild: a redirect or fetched response can have immutable headers.
+    c.res = new Response(c.res.body, c.res);
+    for (const [k, v] of SECURITY_HEADERS) c.res.headers.set(k, v);
+  });
+
+  // JSON, never a stack trace or a plain-text 500.
+  app.onError((err, c) => {
+    console.error("demo: unhandled error", err);
+    const f = toFailure(err);
+    return c.json(f.body, f.status);
+  });
 
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw));
 
@@ -85,6 +106,19 @@ export function createApp(env: DemoEnv, deps: Deps) {
     });
   });
   admin.post("/setup", async (c) => {
+    // Anthropic fetches the JWKS from this URL: a forgotten localhost default must not ship.
+    if (!env.FAKE_ORIGIN && !/^https:\/\//.test(env.BETTER_AUTH_URL ?? "")) {
+      return c.json(
+        {
+          error: {
+            code: "BAD_BETTER_AUTH_URL",
+            message:
+              "Set BETTER_AUTH_URL in wrangler.jsonc to the Worker's https:// URL, then deploy",
+          },
+        },
+        400,
+      );
+    }
     // Fake mode with a clock offset: create the key on the real clock, so the
     // shifted clock is already past its 15 minute activation delay.
     const setupAuth =

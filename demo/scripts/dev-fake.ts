@@ -62,14 +62,25 @@ wrangler.stdout.on("data", async (chunk: Buffer) => {
     console.log(`\nReady. Open ${base}  (Ctrl+C to stop)\n`);
   } catch (err) {
     console.error("Setup failed:", err);
+    void stop(1);
   }
 });
 
-const stop = async () => {
-  wrangler.kill("SIGTERM");
-  await fake.close();
-  process.exit(0);
+// Ctrl+C stops wrangler, whose exit calls stop again: only the first call runs.
+let stopping = false;
+const stop = async (code: number) => {
+  if (stopping) return;
+  stopping = true;
+  if (wrangler.exitCode === null && wrangler.signalCode === null) wrangler.kill("SIGTERM");
+  try {
+    await fake.close();
+  } catch (err) {
+    console.error("Stopping the fake Anthropic failed:", err);
+    code ||= 1;
+  }
+  process.exit(code);
 };
-process.on("SIGINT", stop);
-process.on("SIGTERM", stop);
-wrangler.on("exit", stop);
+process.on("SIGINT", () => void stop(0));
+process.on("SIGTERM", () => void stop(0));
+// wrangler exiting on its own passes its exit code through (non-zero on a crash).
+wrangler.on("exit", (code, signal) => void stop(signal ? 0 : (code ?? 1)));

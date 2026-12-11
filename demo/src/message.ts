@@ -118,17 +118,22 @@ async function reserve(auth: DemoAuth, userId: string): Promise<number | null> {
   return (await take())?.count ?? null;
 }
 
+/** Gives the message back. Never throws: it runs on the error path, which must keep its answer. */
 async function refund(auth: DemoAuth, userId: string): Promise<void> {
-  const adapter = await usageAdapter(auth);
-  await adapter.incrementOne({
-    model: USAGE,
-    where: [
-      { field: "userId", value: userId },
-      { field: "count", operator: "gt", value: 0 },
-    ],
-    increment: { count: -1 },
-    set: { updatedAt: new Date() },
-  });
+  try {
+    const adapter = await usageAdapter(auth);
+    await adapter.incrementOne({
+      model: USAGE,
+      where: [
+        { field: "userId", value: userId },
+        { field: "count", operator: "gt", value: 0 },
+      ],
+      increment: { count: -1 },
+      set: { updatedAt: new Date() },
+    });
+  } catch (err) {
+    console.error("demo: refund failed", err);
+  }
 }
 
 export function messageRoutes(auth: DemoAuth, deps: Deps) {

@@ -70,8 +70,8 @@ and `pnpm build` at the repository root.
 npx wrangler d1 create claude-billing-demo
 ```
 
-You should see a `database_id`. Paste it into `wrangler.jsonc`, replacing
-`REPLACE_ON_CREATE`.
+You should see a `database_id`. Paste it into `wrangler.jsonc` as `database_id`, replacing
+the id that is there (that one belongs to the hosted demo's own database).
 
 ### 2. Set the public URL
 
@@ -79,34 +79,35 @@ Your Worker will live at `https://claude-billing-demo.<your-subdomain>.workers.d
 exact URL as the `BETTER_AUTH_URL` var in `wrangler.jsonc` (replacing `http://localhost:8787`).
 No trailing slash. You should see no other changes needed in that file.
 
-### 3. Create the Claude Console objects
+### 3. Create the OAuth app and the service account
 
-In the Anthropic Console, create these. Keep the ids; step 4 needs them.
+In the Anthropic Console, create these two now. The federation issuer and rule come later,
+in step 6, because the issuer's JWKS URL only serves a key once `/admin/setup` has made one.
 
 1. **OAuth app.** Redirect URI: `https://<your-host>/api/auth/claude-billing/callback`
    (it must match exactly). Note its client id (`clid_...`) and its **Expected audience**.
 2. **Service account** in your default workspace. Note its id (`svac_...`) and the workspace
    id (`wrkspc_...`) if you want to set them.
-3. **Federation issuer** of type `explicit_url`, with JWKS URL
-   `https://<your-host>/api/auth/claude-billing/jwks`.
-4. **Federation rule** for the service account, scope `workspace:developer`. Note its id
-   (`fdrl_...`) and its audience.
 
-Also note your organization UUID. The Console may need the Worker deployed first to accept
-the JWKS URL; if so, do step 5 first, then come back.
+Also note your organization UUID.
+
+You should see, in your notes: a client id starting `clid_`, the OAuth app's expected
+audience (a URL), your organization UUID, and a service account id starting `svac_`.
 
 ### 4. Set the secrets
 
 Run each command; wrangler asks you to paste the value. You should see `Success` each time.
+The federation rule does not exist yet, so its two secrets get placeholders now
+(`fdrl_pending` and `pending`); step 6 replaces them.
 
 ```sh
 npx wrangler secret put BETTER_AUTH_SECRET             # any long random string (32+ chars)
 npx wrangler secret put ADMIN_TOKEN                    # any long random string; guards /admin/*
 npx wrangler secret put CLAUDE_CLIENT_ID               # clid_...
 npx wrangler secret put CLAUDE_ORGANIZATION_ID         # your organization UUID
-npx wrangler secret put CLAUDE_FEDERATION_RULE_ID      # fdrl_...
 npx wrangler secret put CLAUDE_CLIENT_ASSERTION_AUDIENCE  # the OAuth app's Expected audience
-npx wrangler secret put CLAUDE_FEDERATION_AUDIENCE     # the federation rule's audience
+npx wrangler secret put CLAUDE_FEDERATION_RULE_ID      # placeholder for now: fdrl_pending
+npx wrangler secret put CLAUDE_FEDERATION_AUDIENCE     # placeholder for now: pending
 npx wrangler secret put CLAUDE_SERVICE_ACCOUNT_ID      # optional: svac_...
 npx wrangler secret put CLAUDE_WORKSPACE_ID            # optional: wrkspc_...
 ```
@@ -121,18 +122,39 @@ pnpm run deploy
 
 You should see the Worker's `workers.dev` URL. It must equal `BETTER_AUTH_URL`.
 
-### 6. Create the tables and the signing key
+### 6. Create the tables and the signing key, then register it
 
-Use your `ADMIN_TOKEN`:
+Do these in this order.
 
-```sh
-curl -X POST https://<your-host>/admin/migrate -H "Authorization: Bearer <ADMIN_TOKEN>"
-curl -X POST https://<your-host>/admin/setup   -H "Authorization: Bearer <ADMIN_TOKEN>"
-```
+1. Create the tables and the signing key, using your `ADMIN_TOKEN`:
 
-You should see `{"ok":true,...}` from the first, and JSON containing `jwksUrl` from the
-second. Check that `jwksUrl` equals the JWKS URL you gave the Console. Both calls are safe
-to repeat.
+   ```sh
+   curl -X POST https://<your-host>/admin/migrate -H "Authorization: Bearer <ADMIN_TOKEN>"
+   curl -X POST https://<your-host>/admin/setup   -H "Authorization: Bearer <ADMIN_TOKEN>"
+   ```
+
+   You should see `{"ok":true,...}` from the first, and JSON containing `jwksUrl` from the
+   second. Both calls are safe to repeat. If setup answers `BAD_BETTER_AUTH_URL`, step 2
+   was missed: set the https URL, deploy again, and repeat.
+
+2. Open the `jwksUrl` in a browser. You should see a JSON object with a `keys` array
+   holding one key.
+
+3. In the Console, create a **federation issuer** of type `explicit_url` with that
+   `jwksUrl` (it is `https://<your-host>/api/auth/claude-billing/jwks`).
+
+4. In the Console, create a **federation rule** for the service account, on that issuer,
+   scope `workspace:developer`. Note its id (`fdrl_...`) and its audience.
+
+5. Replace the two placeholders:
+
+   ```sh
+   npx wrangler secret put CLAUDE_FEDERATION_RULE_ID    # the rule's fdrl_...
+   npx wrangler secret put CLAUDE_FEDERATION_AUDIENCE   # the rule's audience
+   ```
+
+   You should see `Success` each time. Each secret change redeploys the Worker; nothing
+   else needs repeating.
 
 ### 7. Wait 15 minutes
 
@@ -145,7 +167,11 @@ URL and run through the demo: Start demo, link, send a message, unlink.
 - Organizations on a subscription-only plan cannot link; the page says so. Only
   API-billed (Claude Platform) organizations work.
 - The linked billing feature is in Anthropic's beta, so details may change.
-- The 30-minute guest cleanup runs from a Cron Trigger every 30 minutes, so a guest can
-  live a little longer than 30 minutes.
+- The guest cleanup runs from a Cron Trigger every 5 minutes and removes guests older than
+  30 minutes, so a guest can live a few minutes longer than 30.
+- Each sweep handles at most 25 guests, to stay inside D1's per-invocation query limit.
+  The demo assumes the Workers Paid plan (1,000 D1 queries per invocation). On the Free
+  plan (50) a run gets through only a handful of guests and the rest wait for the next
+  run; nothing is lost, but cleanup lags under load.
 - At most 5 guests per IP per hour. There is no CAPTCHA.
 - Operator mode only (no token mode).

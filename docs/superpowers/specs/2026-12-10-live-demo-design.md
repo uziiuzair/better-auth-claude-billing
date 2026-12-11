@@ -57,7 +57,8 @@ Look (mockups shown in the visual companion):
 ## Decisions (founder's)
 
 - Cloudflare Workers hosting; simulated login; real Anthropic OAuth; a
-  sweep that deletes everything about every 30 minutes.
+  sweep that deletes everything about 30 minutes after it is made (the
+  cron runs every 5 minutes; per-guest 30-minute age rule).
 - Developer-first audience.
 - Layout A with B's intro.
 
@@ -84,7 +85,9 @@ users get. Not published with the package (`files` already excludes it).
 
 **Runtime.** One Cloudflare Worker (Hono for routing), D1 for Better Auth's
 database (passed as `database: env.DB`, auto-detected), Workers Static
-Assets for the page, a Cron Trigger `*/30 * * * *` for the sweep.
+Assets for the page, a Cron Trigger `*/5 * * * *` for the sweep (each run
+removes guests older than 30 minutes, a batch of at most 25; see the final
+review's I-4 ruling).
 Migrations run programmatically (`getMigrations`) behind an admin token.
 
 **Auth.** Better Auth with `anonymous()` (guest users, generated email)
@@ -147,8 +150,9 @@ unlink endpoint in the package's own suite.
 
 In the Claude Console: an OAuth app with redirect URI
 `https://<host>/api/auth/claude-billing/callback`; a service account in the
-default workspace; a federation issuer with `explicit_url` = the JWKS URL;
-a federation rule with scope `workspace:developer`. In Cloudflare: create
+default workspace; then, after `/admin/setup` has created the signing key,
+a federation issuer with `explicit_url` = the JWKS URL it prints, and a
+federation rule with scope `workspace:developer`. In Cloudflare: create
 the D1 database, set secrets, deploy. Deploying needs the founder's
 Cloudflare account, so it happens only when they say so.
 
@@ -163,7 +167,8 @@ Cloudflare account, so it happens only when they say so.
   user row is older than 30 minutes (and everything that belongs to them),
   so the sweep never lands mid-OAuth or mid-chat for a fresh guest. The
   "resets in mm:ss" pill counts down the visitor's own 30 minutes. Orphan
-  `verification` rows older than 30 minutes are deleted too.
+  `verification` rows older than 30 minutes are deleted too, and Better
+  Auth's `rateLimit` rows (raw IP keys) older than an hour.
 - **Failed unlink.** The guest's user, sessions, accounts and `demo_usage`
   are deleted anyway (no visitor keeps access). Only the `claudeBillingLink`
   row is kept so the next sweep retries the unlink; failures are logged

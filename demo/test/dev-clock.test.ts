@@ -1,9 +1,13 @@
 import { getMigrations } from "better-auth/db/migration";
 import Database from "better-sqlite3";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { createAuth } from "../src/auth";
 import { MIN, testEnv } from "./helpers";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /** How far ahead of Date.now() a freshly set up signing key activates, in ms. */
 async function activationDelay(env: ReturnType<typeof testEnv>) {

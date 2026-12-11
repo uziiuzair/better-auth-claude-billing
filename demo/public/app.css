@@ -607,7 +607,7 @@ h1 {
   line-height: 1.4;
 }
 .composer textarea::placeholder {
-  color: #8a7b69;
+  color: #7a6b59;
 }
 .composer textarea:focus-visible {
   border-color: var(--clay-text);

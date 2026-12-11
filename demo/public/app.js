@@ -160,7 +160,12 @@ const NOTICES = {
 async function refresh() {
   const r = await api("/demo/state");
   if (!r.ok) {
-    NOTICES.plain(r);
+    // Before the first answer there is no view to fall back on: offer a retry.
+    notice(
+      "The demo didn't load",
+      el("p", {}, el("code", { text: r.code }), `: ${r.message}`),
+      s.loaded ? null : { label: "Try again", run: refresh },
+    );
     return;
   }
   const d = r.data;
@@ -560,6 +565,14 @@ $("prompt").addEventListener("keydown", (e) => {
 for (const chip of document.querySelectorAll(".chip")) {
   chip.addEventListener("click", () => send(chip.dataset.prompt));
 }
+
+// Back button from Anthropic's page with the page restored from bfcache: the
+// Link button is still busy and the state may be stale.
+addEventListener("pageshow", (e) => {
+  if (!e.persisted) return;
+  for (const id of ["start-btn", "link-btn", "unlink-btn"]) setBusy($(id), false);
+  refresh();
+});
 
 // Back from Anthropic's page: ?linked=1, or ?link_error=1&error=<code>.
 async function boot() {

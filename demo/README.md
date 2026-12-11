@@ -51,7 +51,7 @@ You need Node 20+ and [pnpm](https://pnpm.io). No Cloudflare or Anthropic accoun
 7. Press Ctrl+C in the terminal. You should see both servers stop.
 
 In fake mode the clock is moved 16 minutes ahead on purpose. A new signing key normally
-becomes usable only 15 minutes after it is created (see [Wait 15 minutes](#7-wait-15-minutes));
+becomes usable only 15 minutes after it is created (see [Wait 15 minutes](#9-wait-15-minutes));
 the shifted clock skips that wait. This only happens when `FAKE_ORIGIN` is set, which is
 never the case in production.
 
@@ -166,7 +166,7 @@ You should see `Success` each time. Each secret change goes live at once; no red
 If something fails later, the error on the page and the Worker's logs
 (`npx wrangler tail`, lines starting `claudeBilling:`) carry Anthropic's own reason.
 
-### 7. Wait 15 minutes
+### 9. Wait 15 minutes
 
 Anthropic requires a new signing key to be published at least 15 minutes before first use,
 so the key is not usable until then. Linking fails until it is. After 15 minutes, open your

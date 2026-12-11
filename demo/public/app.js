@@ -152,7 +152,18 @@ const NOTICES = {
       "Anthropic is busy or unreachable. Try again in a moment; this message didn't count.",
     ),
   plain: (r) =>
-    notice("That didn't work", el("p", {}, el("code", { text: r.code }), `: ${r.message}`)),
+    r.code === "ANTHROPIC_CONFIG_ERROR"
+      ? notice(
+          "The demo isn't fully set up yet",
+          el(
+            "p",
+            {},
+            "Its connection to Anthropic is still being configured. Try again later (",
+            el("code", { text: r.code }),
+            ").",
+          ),
+        )
+      : notice("That didn't work", el("p", {}, el("code", { text: r.code }), `: ${r.message}`)),
 };
 
 // ---------- State ----------

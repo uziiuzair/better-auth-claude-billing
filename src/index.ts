@@ -31,6 +31,15 @@ export const claudeBilling = (options: ClaudeBillingOptions) => {
   return Object.assign(plugin, { [CLAUDE_BILLING_OPTIONS]: opts });
 };
 
+declare module "@better-auth/core" {
+  // Types `ctx.context.getPlugin("claudeBilling")` (the registry Better Auth's own plugins use).
+  interface BetterAuthPluginRegistry<AuthOptions, Options> {
+    claudeBilling: {
+      creator: typeof claudeBilling;
+    };
+  }
+}
+
 export type { BillingContext, ClaudeBillingAuthLike } from "./billing/context";
 export { handleClaudeBillingError } from "./billing/context";
 export type { ClaudeBillingErrorCode } from "./errors";

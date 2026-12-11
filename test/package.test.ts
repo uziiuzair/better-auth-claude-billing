@@ -15,4 +15,8 @@ describe("package", () => {
     expect(major).toBe(1);
     expect(minor).toBeGreaterThanOrEqual(18);
   });
+
+  it("peer @better-auth/core (for the plugin registry augmentation) has the same range as better-auth", () => {
+    expect(pkg.peerDependencies["@better-auth/core"]).toBe(pkg.peerDependencies["better-auth"]);
+  });
 });

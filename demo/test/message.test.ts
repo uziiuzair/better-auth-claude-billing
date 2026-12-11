@@ -113,6 +113,16 @@ describe("POST /demo/message", () => {
     expect((await send(demo, headers, "x".repeat(500))).status).toBe(200);
   });
 
+  it("counts the trimmed prompt: 500 characters padded with spaces is accepted", async () => {
+    const demo = await makeDemo();
+    const headers = await linkedGuest(demo);
+    const padded = `   ${"x".repeat(500)}   `;
+    expect((await send(demo, headers, padded)).status).toBe(200);
+    const over = await send(demo, headers, `  ${"x".repeat(501)}  `);
+    expect(over.status).toBe(400);
+    expect(over.body.error.code).toBe("BAD_PROMPT");
+  });
+
   it("refuses the 11th message with 429 OUT_OF_MESSAGES", async () => {
     const demo = await makeDemo();
     const headers = await linkedGuest(demo);

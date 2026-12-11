@@ -142,7 +142,7 @@ export function messageRoutes(auth: DemoAuth, deps: Deps) {
     const input = (await c.req.json().catch(() => null)) as { prompt?: unknown } | null;
     const raw = typeof input?.prompt === "string" ? input.prompt : "";
     const prompt = raw.trim();
-    if (!prompt || raw.length > MAX_PROMPT) {
+    if (!prompt || prompt.length > MAX_PROMPT) {
       return c.json(
         fail(400, "BAD_PROMPT", `Write a prompt of 1 to ${MAX_PROMPT} characters`).body,
         400,

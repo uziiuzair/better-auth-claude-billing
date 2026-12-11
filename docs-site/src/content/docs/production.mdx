@@ -3,6 +3,10 @@ title: Going to production
 description: Key rotation, rotating the Better Auth secret, multiple instances, token-mode limits, privacy of profile names, Cloudflare Workers and beta caveats.
 ---
 
+import AppUrlPanel from "../../components/AppUrlPanel.astro";
+
+<AppUrlPanel />
+
 Read this once before real customers link. It assumes you finished the
 [Console setup](/console-setup/).
 
@@ -25,7 +29,8 @@ What happens:
 3. The old key stays in the JWKS for 2 more hours, so tokens it already signed still check
    out.
 
-You should see a new `activeFrom` about 15 minutes ahead, and two keys in your JWKS URL.
+You should see a new `activeFrom` about 15 minutes ahead, and two keys at your JWKS URL,
+`https://your-app.example/api/auth/claude-billing/jwks`.
 
 :::caution[If you registered the JWKS inline]
 Inline JWKS doesn't update itself. Paste `next.jwks` into the Console **before**
@@ -118,6 +123,8 @@ created, and not updated afterwards.
 ## Cloudflare Workers
 
 - Works with the **`nodejs_compat`** compatibility flag. No other flags are needed.
+- Build `betterAuth()` **once per isolate** (from `env`), not per request, so the operator
+  token is cached instead of exchanged on every request.
 - On Workers, network errors carry no error code, so the plugin treats every network failure
   during a token-mode refresh as "might have been sent". An outage there can push customers
   who refresh during it to `needs_relink`. Operator mode is not affected by this.
@@ -125,6 +132,13 @@ created, and not updated afterwards.
   **Workers Paid** plan (1,000 D1 queries per invocation). On the Free plan (50) each run
   handles only a few rows and the rest wait for the next run. This is about the demo's own
   sweep, not the plugin.
+
+:::caution[Lesson learned]
+Older plugin versions failed every Anthropic call on Workers with “Illegal invocation”.
+[Read the lesson](/lessons-learned/#cloudflare-workers-illegal-invocation-and-one-auth-per-isolate).
+On Workers Free, keep background sweeps to small batches.
+[Read the lesson](/lessons-learned/#workers-free-about-50-d1-queries-per-invocation).
+:::
 
 ## Things the plugin does not do
 

@@ -4,6 +4,9 @@ description: Install the plugin, add the server and client config, create the ta
 ---
 
 import { Aside, Steps } from "@astrojs/starlight/components";
+import AppUrlPanel from "../../components/AppUrlPanel.astro";
+
+<AppUrlPanel />
 
 This page gets the code in place. You will also need a few values from Anthropic's Console;
 [Claude Console setup](/console-setup/) walks through those click by click. It is fine to do
@@ -16,8 +19,10 @@ Before you start you need an app that already signs users in with
 
 Better Auth serves its routes under one address, its **base URL**, which includes its base
 path. With Better Auth's defaults that is your site plus `/api/auth`, for example
-`https://app.example.com/api/auth`. These docs write it as `<base>`. The plugin's own routes
-live under `<base>/claude-billing/...`.
+`https://your-app.example/api/auth`. These docs write it as `<base>`. The plugin's own routes
+live under `https://your-app.example/api/auth/claude-billing/...`.
+
+Type your app's URL in the box at the top and the examples on every page use it.
 
 ## Steps
 
@@ -74,6 +79,10 @@ live under `<base>/claude-billing/...`.
    `workspaceId`. It also needs `organizationId`, `clientAssertionAudience` and
    `federationAudience` to be non-empty. If you don't have a value yet, use a placeholder with
    the right prefix, such as `fdrl_pending`, and replace it after the Console setup.
+   </Aside>
+
+   <Aside type="caution" title="Lesson learned">
+   Use `clid_pending`, `fdrl_pending` and the all-zero UUID while you wait, or the whole auth instance fails to start. [Read the lesson](/lessons-learned/#placeholder-config-values-must-still-look-valid).
    </Aside>
 
    <Aside type="note" title="Billing teams instead of users?">
@@ -164,8 +173,8 @@ live under `<base>/claude-billing/...`.
 
    ```ts
    const setup = await auth.api.claudeBillingSetup(); // server-only, not reachable over HTTP
-   console.log(setup.issuer); // the issuer URL to register at Anthropic
-   console.log(setup.jwksUri); // the public key URL to register at Anthropic
+   console.log(setup.issuer); // https://your-app.example/api/auth/claude-billing
+   console.log(setup.jwksUri); // https://your-app.example/api/auth/claude-billing/jwks
    console.log(setup.activeFrom); // the key can sign from this time
    ```
 
@@ -177,6 +186,10 @@ live under `<base>/claude-billing/...`.
    For the first 15 minutes after setup, linking fails with this message. That is normal:
    Anthropic requires a new key to be published 15 minutes before it is used. Wait until
    `activeFrom`. If you never ran setup, run it now.
+   </Aside>
+
+   <Aside type="caution" title="Lesson learned">
+   Re-running the setup doesn't make the key active sooner. Just wait. [Read the lesson](/lessons-learned/#no-active-signing-key-for-15-minutes).
    </Aside>
 
 7. **Finish the Console setup and link for real.**

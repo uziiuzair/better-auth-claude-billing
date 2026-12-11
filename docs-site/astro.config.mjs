@@ -15,6 +15,8 @@ export default defineConfig({
       },
       favicon: "/favicon.svg",
       customCss: ["./src/styles/theme.css"],
+      // Adds the "Your app's URL" script to every page (src/scripts/app-url.ts).
+      components: { Footer: "./src/components/Footer.astro" },
       lastUpdated: false,
       sidebar: [
         {
@@ -32,6 +34,7 @@ export default defineConfig({
             { label: "Billing requests", slug: "billing-requests" },
             { label: "Background jobs", slug: "background-jobs" },
             { label: "Errors & troubleshooting", slug: "troubleshooting" },
+            { label: "Lessons learned", slug: "lessons-learned" },
             { label: "Going to production", slug: "production" },
           ],
         },

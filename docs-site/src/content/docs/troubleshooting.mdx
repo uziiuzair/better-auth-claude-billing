@@ -3,6 +3,10 @@ title: Errors & troubleshooting
 description: Every error code, what you see, why it happens and how to fix it - plus the exact messages people hit during setup.
 ---
 
+import AppUrlPanel from "../../components/AppUrlPanel.astro";
+
+<AppUrlPanel />
+
 Start with [the messages people hit most](#the-messages-people-hit-most) if you are setting
 up. Look up a code in [every error code](#every-error-code) if you are handling errors in
 your app.
@@ -17,6 +21,10 @@ are in your server logs, written through Better Auth's logger: look for lines st
 also end with Anthropic's own description of what was wrong.
 :::
 
+:::caution[Lesson learned]
+On Workers, read these lines with `npx wrangler tail`. [Read the lesson](/lessons-learned/#read-the-server-log-first).
+:::
+
 ### “No active Claude billing signing key. Run auth.api.claudeBillingSetup(), register the issuer with Anthropic, and wait 15 min for the new key to become active.”
 
 - **Why:** the plugin has no signing key it may use yet. Either the first-run setup never ran
@@ -27,15 +35,24 @@ also end with Anthropic's own description of what was wrong.
   wait until its `activeFrom` time.
 - **You should see** linking work after `activeFrom`.
 
+:::caution[Lesson learned]
+Re-running the setup doesn't make the key active sooner. [Read the lesson](/lessons-learned/#no-active-signing-key-for-15-minutes).
+:::
+
 ### “redirect_uri is not registered for this client”
 
 - **Why:** the redirect URI your app sends differs from the one registered on the OAuth app.
   Usual causes: the domain changed, a trailing slash, `http` vs `https`, a different base
   path, a custom `redirectPath`, or a `clientId` from a different OAuth app.
-- **Fix:** register exactly `<base>/claude-billing/callback` (or `<base><redirectPath>`) on
+- **Fix:** register exactly `https://your-app.example/api/auth/claude-billing/callback` (or
+  `<base><redirectPath>`) on
   the OAuth app whose Client ID is in your config. See
   [Create the OAuth app](/console-setup/#1-create-the-oauth-app).
 - **You should see** Anthropic's approval page instead of the error.
+
+:::caution[Lesson learned]
+After a domain move, update the redirect URI, the issuer URL and the JWKS URL. [Read the lesson](/lessons-learned/#redirect_uri-is-not-registered).
+:::
 
 ### “no workspace is set for the tokens of this app's connections; set connection_token_workspace_id on the app”
 
@@ -48,6 +65,10 @@ also end with Anthropic's own description of what was wrong.
   [Set the workspace for connection tokens](/console-setup/#5-set-the-workspace-for-connection-tokens).
 - **You should see** the next link attempt succeed.
 
+:::caution[Lesson learned]
+Anthropic's setup guide doesn't mention this setting. [Read the lesson](/lessons-learned/#code-exchange-fails-no-workspace-for-connection-tokens).
+:::
+
 ### I can't find “Expected audience”
 
 - **Why:** it appears on the OAuth app's **Client authentication** tab only after an
@@ -55,6 +76,10 @@ also end with Anthropic's own description of what was wrong.
 - **Fix:** follow [Turn on client authentication](/console-setup/#4-turn-on-client-authentication-for-the-oauth-app):
   choose the identity provider, set the subject pattern, click **Save**.
 - **You should see** the Expected audience on the tab.
+
+:::caution[Lesson learned]
+It appears only after you choose the identity provider and save. [Read the lesson](/lessons-learned/#expected-audience-is-nowhere-to-be-found).
+:::
 
 ### “Anthropic rejected the operator token exchange (…)”
 
@@ -64,10 +89,14 @@ also end with Anthropic's own description of what was wrong.
 - **Fix:** compare the rule in the Console with your config, character by character. See
   [Connect workload](/console-setup/#3-connect-workload-issuer-service-account-and-federation-rule).
 
+:::caution[Lesson learned]
+You need a federation rule, not just an issuer and a service account. [Read the lesson](/lessons-learned/#an-issuer-and-a-service-account-arent-enough-you-need-a-federation-rule).
+:::
+
 ### `invalid_client`, or the app's signed assertion is rejected
 
 - **Why:** the OAuth app's subject pattern isn't `better-auth-claude-billing`, its issuer
-  isn't exactly `<base>/claude-billing`, or `clientAssertionAudience` isn't the app's
+  isn't exactly `https://your-app.example/api/auth/claude-billing`, or `clientAssertionAudience` isn't the app's
   Expected audience.
 - **Fix:** check the [Client authentication tab](/console-setup/#4-turn-on-client-authentication-for-the-oauth-app).
 
@@ -82,6 +111,10 @@ also end with Anthropic's own description of what was wrong.
   as `*.workers.dev` can't take one.
 - **Fix:** stay in testing and add **Test users** until you have your own domain. See
   [Testing vs published](/console-setup/#1-create-the-oauth-app).
+
+:::caution[Lesson learned]
+Use your own domain for the homepage. [Read the lesson](/lessons-learned/#you-cant-publish-an-app-whose-homepage-is-on-workersdev).
+:::
 
 ### A team was billed for another team's usage
 

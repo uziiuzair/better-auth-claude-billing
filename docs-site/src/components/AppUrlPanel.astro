@@ -1,0 +1,85 @@
+---
+// "Your app's URL" panel. Hidden until the script runs (without JavaScript the pages keep
+// the readable placeholder https://your-app.example). Styles live in src/styles/theme.css.
+---
+
+<section
+  id="your-app-url"
+  class="bacb-appurl not-content"
+  data-appurl-panel
+  data-appurl-skip
+  aria-labelledby="appurl-title"
+  hidden
+>
+  <div class="bacb-appurl__head">
+    <p class="bacb-appurl__title" id="appurl-title">Your app's URL</p>
+    <p class="bacb-appurl__using" data-appurl-using hidden>
+      Using: <code data-appurl-using-value></code>{" "}<span aria-hidden="true">·</span>{" "}<button type="button" class="bacb-appurl__link" data-appurl-change>
+        change<span class="sr-only"> your app's URL</span>
+      </button>
+    </p>
+  </div>
+  <form class="bacb-appurl__form" novalidate>
+    <p class="bacb-appurl__intro">
+      Type your app's address and every example URL on these pages uses it. It stays in this
+      browser.
+    </p>
+    <div class="bacb-appurl__fields">
+      <div class="bacb-appurl__field bacb-appurl__field--url">
+        <label for="appurl-url">App URL</label>
+        <input
+          id="appurl-url"
+          name="appUrl"
+          type="url"
+          inputmode="url"
+          autocomplete="url"
+          spellcheck="false"
+          autocapitalize="off"
+          placeholder="https://app.acme.dev"
+          required
+          aria-required="true"
+          aria-describedby="appurl-url-hint appurl-url-error"
+        />
+        <p class="bacb-appurl__hint" id="appurl-url-hint">Your public https:// address.</p>
+        <p class="bacb-appurl__error" id="appurl-url-error" data-appurl-error="url" hidden></p>
+      </div>
+      <div class="bacb-appurl__field bacb-appurl__field--base">
+        <label for="appurl-base">Better Auth base path</label>
+        <input
+          id="appurl-base"
+          name="basePath"
+          type="text"
+          spellcheck="false"
+          autocapitalize="off"
+          autocomplete="off"
+          value="/api/auth"
+          aria-describedby="appurl-base-hint appurl-base-error"
+        />
+        <p class="bacb-appurl__hint" id="appurl-base-hint">Default: /api/auth</p>
+        <p class="bacb-appurl__error" id="appurl-base-error" data-appurl-error="base" hidden></p>
+      </div>
+    </div>
+    <div class="bacb-appurl__actions">
+      <button type="submit" class="bacb-appurl__button bacb-appurl__button--primary">
+        Use this URL
+      </button>
+      <button type="button" class="bacb-appurl__button" data-appurl-reset disabled>Reset</button>
+    </div>
+  </form>
+  <p class="bacb-appurl__note" data-appurl-local hidden>
+    Local address: Anthropic's <strong>Explicit URL</strong> JWKS needs a public HTTPS URL on port
+    443, so for a local host register the JWKS <strong>inline</strong> instead
+    (<a href="/console-setup/#3-connect-workload-issuer-service-account-and-federation-rule"
+      >Connect workload</a
+    >).
+  </p>
+  <p class="bacb-appurl__note" data-appurl-port hidden>
+    Non-standard port: Anthropic's <strong>Explicit URL</strong> JWKS needs HTTPS on port 443. On
+    another port, register the JWKS <strong>inline</strong> instead.
+  </p>
+  <p class="sr-only" aria-live="polite" data-appurl-status></p>
+</section>
+
+<script>
+  import "../scripts/app-url.ts";
+</script>

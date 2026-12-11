@@ -1,0 +1,61 @@
+---
+// "Values to paste" for the Claude Console, built from the reader's app URL. The values are
+// written with the placeholder host; src/scripts/app-url.ts re-renders each value from its
+// data-appurl-template with the reader's URL (keeping the <wbr> break points).
+const origin = "https://your-app.example";
+const base = `${origin}/api/auth`;
+
+const rows = [
+  { field: "Redirect URI", where: "OAuth app, step 1", value: `${base}/claude-billing/callback` },
+  { field: "Issuer URL", where: "Connect workload, step 3", value: `${base}/claude-billing` },
+  { field: "JWKS URL", where: "Connect workload, step 3", value: `${base}/claude-billing/jwks` },
+  { field: "Homepage", where: "OAuth app; must be your own domain to publish", value: origin },
+  {
+    field: "Subject",
+    where: "Federation rule and subject pattern, steps 3 and 4",
+    value: "better-auth-claude-billing",
+  },
+];
+
+/** Break opportunities after each path slash, so long URLs wrap at "/" and not mid-word. */
+const BREAKS = /(?<=[^/]\/)(?=[^/])/;
+---
+
+<div class="bacb-values not-content">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Console field</th>
+        <th scope="col">Paste this</th>
+        <th scope="col"><span class="sr-only">Copy</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {
+        rows.map((row) => (
+          <tr>
+            <th scope="row">
+              <span class="bacb-values__field">{row.field}</span>
+              <span class="bacb-values__where">{row.where}</span>
+            </th>
+            <td>
+              <code data-copy-value data-appurl-skip data-appurl-template={row.value}>
+                {row.value.split(BREAKS).map((part, i) => (i === 0 ? part : [<wbr />, part]))}
+              </code>
+            </td>
+            <td class="bacb-values__copy">
+              <button type="button" class="bacb-appurl__button" data-copy>
+                <span data-copy-label>Copy</span>
+                <span class="sr-only"> {row.field}</span>
+              </button>
+            </td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>
+
+<script>
+  import "../scripts/app-url.ts";
+</script>

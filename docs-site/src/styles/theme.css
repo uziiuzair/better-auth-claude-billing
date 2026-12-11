@@ -77,3 +77,264 @@ h1#_top,
   --sl-card-border: var(--sl-color-accent);
   --sl-card-bg: var(--sl-color-accent-low);
 }
+
+/* ---------------------------------------------------------------------------
+ * "Your app's URL" panel, indicator and "Values to paste" table
+ * (src/components/AppUrlPanel.astro, ConsoleValues.astro, src/scripts/app-url.ts). */
+
+.bacb-appurl {
+  --bacb-panel-bg: var(--sl-color-gray-6);
+  --bacb-field-bg: var(--sl-color-black);
+  margin-block: 1rem 1.5rem;
+  padding: 0.875rem 1rem 1rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-inline-start: 4px solid var(--sl-color-accent);
+  border-radius: 0.5rem;
+  background: var(--bacb-panel-bg);
+  color: var(--sl-color-gray-2);
+  font-size: var(--sl-text-sm);
+}
+:root[data-theme="light"] .bacb-appurl {
+  --bacb-panel-bg: var(--sl-color-gray-7);
+  --bacb-field-bg: #fbf7f0;
+}
+.bacb-appurl[hidden] {
+  display: none;
+}
+.bacb-appurl p {
+  margin: 0;
+}
+.bacb-appurl__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+.bacb-appurl__title {
+  font-family: var(--bacb-heading-font);
+  font-weight: 600;
+  font-size: var(--sl-text-base);
+  color: var(--sl-color-white);
+}
+.bacb-appurl__using {
+  overflow-wrap: anywhere;
+}
+.bacb-appurl__using[hidden] {
+  display: none;
+}
+.bacb-appurl code,
+.bacb-appurl-indicator code,
+.bacb-values code {
+  font-family: var(--__sl-font-mono, var(--sl-font-mono));
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.bacb-appurl__using code {
+  color: var(--sl-color-white);
+  background: var(--bacb-field-bg);
+  padding: 0.1em 0.35em;
+  border-radius: 0.25rem;
+}
+.bacb-appurl__link {
+  font: inherit;
+  color: var(--sl-color-accent-high);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+:root[data-theme="light"] .bacb-appurl__link {
+  color: var(--sl-color-accent);
+}
+.bacb-appurl__form {
+  margin-top: 0.5rem;
+}
+.bacb-appurl__form[hidden] {
+  display: none;
+}
+.bacb-appurl__intro {
+  color: var(--sl-color-gray-3);
+}
+.bacb-appurl__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+@media (max-width: 36rem) {
+  .bacb-appurl__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.bacb-appurl__field label {
+  display: block;
+  font-weight: 600;
+  color: var(--sl-color-white);
+  margin-bottom: 0.25rem;
+}
+.bacb-appurl__field input {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--__sl-font-mono, var(--sl-font-mono));
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-white);
+  background: var(--bacb-field-bg);
+  border: 1px solid var(--sl-color-gray-4);
+  border-radius: 0.375rem;
+  padding: 0.45rem 0.6rem;
+}
+.bacb-appurl__field input::placeholder {
+  color: var(--sl-color-gray-3);
+  opacity: 1;
+}
+.bacb-appurl__field input[aria-invalid="true"] {
+  border-color: var(--sl-color-red-high, #d64545);
+}
+.bacb-appurl :focus-visible,
+.bacb-values :focus-visible {
+  outline: 2px solid var(--sl-color-accent-high);
+  outline-offset: 2px;
+}
+:root[data-theme="light"] .bacb-appurl :focus-visible,
+:root[data-theme="light"] .bacb-values :focus-visible {
+  outline-color: var(--sl-color-accent);
+}
+.bacb-appurl .bacb-appurl__hint {
+  margin-top: 0.25rem;
+  color: var(--sl-color-gray-3);
+  font-size: var(--sl-text-xs);
+}
+.bacb-appurl .bacb-appurl__error {
+  margin-top: 0.25rem;
+  color: var(--sl-color-red-high, #ffb3b3);
+  font-weight: 600;
+}
+.bacb-appurl__error[hidden],
+.bacb-appurl__note[hidden] {
+  display: none;
+}
+.bacb-appurl__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.bacb-appurl__button {
+  font: inherit;
+  font-weight: 600;
+  font-size: var(--sl-text-sm);
+  line-height: 1.2;
+  color: var(--sl-color-white);
+  background: transparent;
+  border: 1px solid var(--sl-color-gray-4);
+  border-radius: 0.375rem;
+  padding: 0.4rem 0.8rem;
+  cursor: pointer;
+}
+.bacb-appurl__button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.bacb-appurl__button:hover:not(:disabled) {
+  border-color: var(--sl-color-accent-high);
+}
+.bacb-appurl__button--primary {
+  color: var(--sl-color-black);
+  background: var(--sl-color-accent-high);
+  border-color: var(--sl-color-accent-high);
+}
+:root[data-theme="light"] .bacb-appurl__button--primary {
+  color: #fbf7f0;
+  background: var(--sl-color-accent);
+  border-color: var(--sl-color-accent);
+}
+.bacb-appurl .bacb-appurl__note {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-white);
+}
+.bacb-appurl__note a {
+  color: inherit;
+}
+
+/* Small "Examples use … · change" line on pages without the panel. */
+.bacb-appurl-indicator {
+  display: inline-block;
+  margin: 0 0 1rem;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 999px;
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-3);
+}
+.bacb-appurl-indicator code {
+  color: var(--sl-color-white);
+}
+.bacb-appurl-indicator a {
+  color: var(--sl-color-accent-high);
+}
+:root[data-theme="light"] .bacb-appurl-indicator a {
+  color: var(--sl-color-accent);
+}
+
+/* "Values to paste" on the Console setup page. */
+.bacb-values {
+  margin-block: 1rem 1.5rem;
+  overflow-x: auto;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+}
+.bacb-values table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--sl-text-sm);
+}
+.bacb-values th,
+.bacb-values td {
+  padding: 0.6rem 0.75rem;
+  text-align: start;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+}
+.bacb-values tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.bacb-values tbody th {
+  font-weight: 400;
+  min-width: 9rem;
+}
+.bacb-values thead th {
+  font-weight: 600;
+  color: var(--sl-color-gray-3);
+  background: var(--sl-color-gray-6);
+}
+:root[data-theme="light"] .bacb-values thead th {
+  background: var(--sl-color-gray-7);
+}
+.bacb-values__field {
+  display: block;
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+.bacb-values__where {
+  display: block;
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-3);
+}
+.bacb-values td code {
+  overflow-wrap: break-word;
+  color: var(--sl-color-white);
+  background: var(--sl-color-bg-inline-code, var(--sl-color-gray-6));
+  padding: 0.15em 0.4em;
+  border-radius: 0.25rem;
+}
+.bacb-values td.bacb-values__copy {
+  width: 1%;
+  white-space: nowrap;
+  text-align: end;
+}

@@ -44,7 +44,7 @@ starts.
 
 ## HTTP endpoints
 
-Under Better Auth's base path (`<base>`).
+Under Better Auth's base URL (`<base>`, for example `https://your-app.example/api/auth`).
 
 | Method and path                                        | Who can call                  | Does                                                                         |
 | ------------------------------------------------------ | ----------------------------- | ---------------------------------------------------------------------------- |

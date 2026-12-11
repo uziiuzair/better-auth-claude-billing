@@ -1,0 +1,11 @@
+---
+// Starlight's footer, plus the "Your app's URL" script so every page swaps in the reader's
+// URL, not only the pages that show the panel.
+import Default from "@astrojs/starlight/components/Footer.astro";
+---
+
+<Default><slot /></Default>
+
+<script>
+  import "../scripts/app-url.ts";
+</script>

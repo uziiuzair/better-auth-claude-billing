@@ -63,6 +63,26 @@ export function schema<T>(withRefresh: boolean) {
   };
 }
 
+const requiredReferenceSchema = {
+  "~standard": {
+    version: 1 as const,
+    vendor: "better-auth-claude-billing",
+    types: undefined as unknown as {
+      input: { referenceId: string };
+      output: { referenceId: string };
+    },
+    validate(value: unknown) {
+      const id = (value as { referenceId?: unknown } | null | undefined)?.referenceId;
+      if (typeof id !== "string" || id.length === 0) {
+        return {
+          issues: [{ message: "referenceId must be a non-empty string", path: ["referenceId"] }],
+        };
+      }
+      return { value: { referenceId: id } };
+    },
+  },
+};
+
 const view = (r: LinkRow | null) => ({
   status: r?.status ?? "not_linked",
   linkedAt: r?.linkedAt ?? null,
@@ -88,6 +108,39 @@ export async function fireUnlinked(
       `claudeBilling: onUnlinked hook failed: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
+}
+
+export type UnlinkResult = { status: "not_linked" | "unlinked" | LinkRow["status"] };
+
+/** Shared by `/unlink` (session customer) and `claudeBillingUnlinkCustomer` (server-named customer). */
+async function unlinkReference(
+  ctx: Parameters<typeof revoke>[0] & Parameters<typeof findLink>[0] & HookCtx,
+  opts: ResolvedOptions,
+  referenceId: string,
+): Promise<UnlinkResult> {
+  const row = await findLink(ctx, referenceId);
+  if (!row) return { status: "not_linked" as const };
+  if (!REVOCABLE.has(row.status)) {
+    // Not linked here, but Anthropic may still hold a connection (a lost
+    // code-exchange answer, an unlink recorded only locally). Remove it
+    // so the customer can link again. Idempotent; the row is unchanged.
+    await unlinkProfile(ctx, opts, await getOperatorToken(ctx, opts), row.userProfileId);
+    return { status: row.status };
+  }
+  // Throws ANTHROPIC_UNAVAILABLE on outage: the row stays linked so the user can retry.
+  await revoke(
+    ctx,
+    opts,
+    row.connectionId ? { connectionId: row.connectionId } : { userProfileId: row.userProfileId },
+  );
+  if (
+    await transitionUnlinked(ctx, row.id, APP_OWNER_REVOKE_REASON, {
+      at: new Date(opts._now()),
+    })
+  ) {
+    await fireUnlinked(ctx, opts, referenceId, APP_OWNER_REVOKE_REASON);
+  }
+  return { status: "unlinked" as const };
 }
 
 export function manageEndpoints(opts: ResolvedOptions) {
@@ -143,32 +196,19 @@ export function manageEndpoints(opts: ResolvedOptions) {
           { referenceId: ctx.body?.referenceId },
           "unlink",
         );
-        const row = await findLink(ctx, customer.referenceId);
-        if (!row) return ctx.json({ status: "not_linked" as const });
-        if (!REVOCABLE.has(row.status)) {
-          // Not linked here, but Anthropic may still hold a connection (a lost
-          // code-exchange answer, an unlink recorded only locally). Remove it
-          // so the customer can link again. Idempotent; the row is unchanged.
-          await unlinkProfile(ctx, opts, await getOperatorToken(ctx, opts), row.userProfileId);
-          return ctx.json({ status: row.status });
-        }
-        // Throws ANTHROPIC_UNAVAILABLE on outage: the row stays linked so the user can retry.
-        await revoke(
-          ctx,
-          opts,
-          row.connectionId
-            ? { connectionId: row.connectionId }
-            : { userProfileId: row.userProfileId },
-        );
-        if (
-          await transitionUnlinked(ctx, row.id, APP_OWNER_REVOKE_REASON, {
-            at: new Date(opts._now()),
-          })
-        ) {
-          await fireUnlinked(ctx, opts, customer.referenceId, APP_OWNER_REVOKE_REASON);
-        }
-        return ctx.json({ status: "unlinked" as const });
+        return ctx.json(await unlinkReference(ctx, opts, customer.referenceId));
       }),
+    ),
+
+    /**
+     * Server-only. `auth.api.claudeBillingUnlinkCustomer({ body: { referenceId } })`
+     * unlinks the customer trusted server code names, with no session.
+     */
+    claudeBillingUnlinkCustomer: createAuthEndpoint.serverOnly(
+      { method: "POST", body: requiredReferenceSchema },
+      withApiErrors(async (ctx) =>
+        ctx.json(await unlinkReference(ctx, opts, ctx.body.referenceId)),
+      ),
     ),
   };
 }

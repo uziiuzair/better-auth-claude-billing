@@ -303,6 +303,7 @@ Server-only functions (callable as `auth.api.*`, never mounted over HTTP):
 | `claudeBillingRotateKey()`                                                                      | Publishes a new key; same return shape.                                                        |
 | `getClaudeBillingContext({ headers, body?: { referenceId } } \| { body: { referenceId } })`     | Everything for one operator-mode billed request.                                               |
 | `getClaudeBillingAccessToken({ headers, body?: { referenceId } } \| { body: { referenceId } })` | Token mode: `{ referenceId, accessToken, expiresAt }`.                                         |
+| `claudeBillingUnlinkCustomer({ body: { referenceId } })`                                        | Unlinks that customer without a session; returns `{ status }` (`not_linked` if none).          |
 
 Exports: `claudeBilling`, `handleClaudeBillingError`, `ClaudeBillingError`, `CLAUDE_BILLING_ERROR_CODES`, `claudeBillingSchema` and the option types from `better-auth-claude-billing`; `claudeBillingClient` from `/client`; `createBilledAnthropic` from `/anthropic`.
 

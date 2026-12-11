@@ -269,3 +269,55 @@ describe("status and unlink", () => {
     expect(calls(e, "revoke")).toHaveLength(0);
   });
 });
+
+describe("claudeBillingUnlinkCustomer", () => {
+  it("unlinks a linked customer by referenceId", async () => {
+    const onUnlinked = vi.fn();
+    const { e, uid } = await linked({ hooks: { onUnlinked } });
+    const res = await e.auth.api.claudeBillingUnlinkCustomer({ body: { referenceId: uid } });
+    expect(res).toEqual({ status: "unlinked" });
+    const r = await row(e, uid);
+    expect(r.status).toBe("unlinked");
+    expect(r.unlinkReason).toBe("revoked_by_app_owner");
+    expect(calls(e, "revoke")).toHaveLength(1);
+    expect(onUnlinked).toHaveBeenCalledTimes(1);
+    expect(onUnlinked).toHaveBeenCalledWith({ referenceId: uid, reason: "revoked_by_app_owner" });
+  });
+
+  it("returns not_linked for an unknown referenceId without calling Anthropic", async () => {
+    const e = await env();
+    const before = e.fake.calls.length;
+    const res = await e.auth.api.claudeBillingUnlinkCustomer({ body: { referenceId: "nobody" } });
+    expect(res).toEqual({ status: "not_linked" });
+    expect(e.fake.calls).toHaveLength(before);
+  });
+
+  it("unlinks the profile at Anthropic for an already unlinked row", async () => {
+    const { e, uid } = await linked();
+    await e.auth.api.claudeBillingUnlinkCustomer({ body: { referenceId: uid } });
+    const res = await e.auth.api.claudeBillingUnlinkCustomer({ body: { referenceId: uid } });
+    expect(res).toEqual({ status: "unlinked" });
+    expect(calls(e, "profiles.unlink")).toHaveLength(1);
+  });
+
+  it("keeps the row linked when Anthropic is unreachable", async () => {
+    const { e, uid } = await linked();
+    e.fake.fail("revoke", "network");
+    await expect(
+      e.auth.api.claudeBillingUnlinkCustomer({ body: { referenceId: uid } }),
+    ).rejects.toMatchObject({ body: { code: "ANTHROPIC_UNAVAILABLE" } });
+    expect((await row(e, uid)).status).toBe("linked");
+  });
+
+  it("is not mounted over HTTP", async () => {
+    const e = await env();
+    const res = await e.auth.handler(
+      new Request(`${e.base}/claude-billing/unlink-customer`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+        body: JSON.stringify({ referenceId: "x" }),
+      }),
+    );
+    expect(res.status).toBe(404);
+  });
+});

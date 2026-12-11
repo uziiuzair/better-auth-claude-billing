@@ -9,7 +9,8 @@
     "dev:fake": "pnpm -w exec tsx demo/scripts/dev-fake.ts",
     "build:docs": "pnpm --filter better-auth-claude-billing-docs build && rm -rf public/docs && cp -R ../docs-site/dist public/docs",
     "deploy": "pnpm -w build && pnpm run build:docs && wrangler deploy",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "deploy:prod": "pnpm -w build && pnpm run build:docs && wrangler deploy -c wrangler.production.jsonc"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

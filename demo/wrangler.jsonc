@@ -21,6 +21,7 @@
   // Secrets (wrangler secret put): BETTER_AUTH_SECRET, ADMIN_TOKEN, CLAUDE_CLIENT_ID,
   // CLAUDE_ORGANIZATION_ID, CLAUDE_FEDERATION_RULE_ID, CLAUDE_CLIENT_ASSERTION_AUDIENCE,
   // CLAUDE_FEDERATION_AUDIENCE, and optionally CLAUDE_SERVICE_ACCOUNT_ID, CLAUDE_WORKSPACE_ID.
-  "routes": [{ "pattern": "billing-demo.uziiuzair.com", "custom_domain": true }],
-  "vars": { "BETTER_AUTH_URL": "https://billing-demo.uziiuzair.com" }
+  // Your own domain (needed to publish the OAuth app): add
+  // "routes": [{ "pattern": "demo.example.com", "custom_domain": true }],
+  "vars": { "BETTER_AUTH_URL": "https://REPLACE_WITH_YOUR_HOST" }
 }

@@ -71,12 +71,12 @@ npx wrangler d1 create claude-billing-demo
 ```
 
 You should see a `database_id`. Paste it into `wrangler.jsonc` as `database_id`, replacing
-the id that is there (that one belongs to the hosted demo's own database).
+`REPLACE_WITH_YOUR_D1_DATABASE_ID`.
 
 ### 2. Set the public URL
 
 Your Worker will live at `https://claude-billing-demo.<your-subdomain>.workers.dev`. Set that
-exact URL as the `BETTER_AUTH_URL` var in `wrangler.jsonc` (replacing `http://localhost:8787`).
+exact URL as the `BETTER_AUTH_URL` var in `wrangler.jsonc` (replacing `https://REPLACE_WITH_YOUR_HOST`).
 No trailing slash. You should see no other changes needed in that file.
 
 ### 3. Create the OAuth app

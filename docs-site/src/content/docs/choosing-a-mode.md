@@ -18,8 +18,8 @@ The person or group that links a Claude account and gets billed is the **custome
 
 `headers` means the incoming request's headers, which carry the signed-in session.
 `referenceId` is the customer's ID: a user ID in user mode, an organization ID in
-organization mode. The last two rows are covered in [Billing requests](/billing-requests/#bill-a-team-named-in-the-url)
-and [Background jobs](/background-jobs/).
+organization mode. The last two rows are covered in [Billing requests](/docs/billing-requests/#bill-a-team-named-in-the-url)
+and [Background jobs](/docs/background-jobs/).
 
 ### If you bill teams
 
@@ -71,7 +71,7 @@ active one.
 | Allowed endpoints           | `/v1/messages`, `/v1/messages/count_tokens`, `/v1/models`                   | The same, through this plugin                                                    |
 
 (**Operator token**: a short-lived token your server gets for its own service account; see
-[Console setup](/console-setup/#words-on-this-page). **Refresh token**: a long-lived token
+[Console setup](/docs/console-setup/#words-on-this-page). **Refresh token**: a long-lived token
 used to get new short-lived access tokens.)
 
 **Start with operator mode.** Turn on token mode only if Claude must be called from outside
@@ -115,5 +115,5 @@ You called `accessToken`, `getClaudeBillingAccessToken` or `as: "customer"` with
 :::caution[If you see NEEDS_RELINK]
 In token mode the refresh token can die (revoked, expired after a year, or an uncertain
 refresh). The customer must link again: just call `link`. Token mode has a few more limits
-worth reading before production: see [Going to production](/production/#token-mode-limits).
+worth reading before production: see [Going to production](/docs/production/#token-mode-limits).
 :::

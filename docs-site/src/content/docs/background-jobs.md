@@ -5,7 +5,7 @@ description: Bill a customer from a cron job, queue worker or script that has no
 
 A job (a cron task, a queue worker, a script) has no signed-in user, so there are no session
 headers to pick the customer. You name the customer yourself with `referenceId`: a user ID in
-user mode, an organization ID in organization mode (see [Choosing a mode](/choosing-a-mode/)).
+user mode, an organization ID in organization mode (see [Choosing a mode](/docs/choosing-a-mode/)).
 
 ## The code
 
@@ -26,7 +26,7 @@ for (const team of teams) {
 ```
 
 `billingErrorCode` is a small helper from the
-[troubleshooting page](/troubleshooting/#one-helper-to-read-them-all).
+[troubleshooting page](/docs/troubleshooting/#one-helper-to-read-them-all).
 
 You should see one billed request per linked customer, and the others skipped with a code
 such as `NOT_LINKED` or `SPEND_LIMIT_REACHED`.
@@ -53,7 +53,7 @@ field, a request body or a header. A customer ID an attacker can change is a
 :::
 
 If your handler **does** have a session, pass `headers` too, as in
-[Bill a team named in the URL](/billing-requests/#bill-a-team-named-in-the-url). That runs
+[Bill a team named in the URL](/docs/billing-requests/#bill-a-team-named-in-the-url). That runs
 your `authorizeCustomer` check.
 
 ## How the forms behave

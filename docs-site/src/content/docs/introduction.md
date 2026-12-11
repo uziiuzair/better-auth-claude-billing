@@ -42,7 +42,7 @@ Read this before you build a button. These rules are Anthropic's, not the plugin
   billing.
 
 So: plan a friendly message for customers who can't link or can't be billed. The
-[errors page](/troubleshooting/) has suggested wording.
+[errors page](/docs/troubleshooting/) has suggested wording.
 
 ## What the plugin does for you
 
@@ -61,11 +61,11 @@ Anthropic's side of linked billing has a lot of moving parts. The plugin handles
 
 ## What you do
 
-1. Install the plugin and add a few lines of config. See the [Quickstart](/quickstart/).
+1. Install the plugin and add a few lines of config. See the [Quickstart](/docs/quickstart/).
 2. Create an OAuth app and a few related items in Anthropic's Console, once. See
-   [Claude Console setup](/console-setup/).
+   [Claude Console setup](/docs/console-setup/).
 3. Add a **Link your Claude account** button and make billed calls. See
-   [Billing requests](/billing-requests/).
+   [Billing requests](/docs/billing-requests/).
 
 ## Requirements
 

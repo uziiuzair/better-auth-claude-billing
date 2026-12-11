@@ -9,7 +9,7 @@ import AppUrlPanel from "../../components/AppUrlPanel.astro";
 <AppUrlPanel />
 
 This page gets the code in place. You will also need a few values from Anthropic's Console;
-[Claude Console setup](/console-setup/) walks through those click by click. It is fine to do
+[Claude Console setup](/docs/console-setup/) walks through those click by click. It is fine to do
 the code first and fill in the values later.
 
 Before you start you need an app that already signs users in with
@@ -68,7 +68,7 @@ Type your app's URL in the box at the top and the examples on every page use it.
    });
    ```
 
-   Each value comes from Anthropic's Console. The [env values table](/console-setup/#8-put-the-values-in-your-app)
+   Each value comes from Anthropic's Console. The [env values table](/docs/console-setup/#8-put-the-values-in-your-app)
    says where to find each one. None of them is a secret.
 
    You should see your app start as before.
@@ -82,12 +82,12 @@ Type your app's URL in the box at the top and the examples on every page use it.
    </Aside>
 
    <Aside type="caution" title="Lesson learned">
-   Use `clid_pending`, `fdrl_pending` and the all-zero UUID while you wait, or the whole auth instance fails to start. [Read the lesson](/lessons-learned/#placeholder-config-values-must-still-look-valid).
+   Use `clid_pending`, `fdrl_pending` and the all-zero UUID while you wait, or the whole auth instance fails to start. [Read the lesson](/docs/lessons-learned/#placeholder-config-values-must-still-look-valid).
    </Aside>
 
    <Aside type="note" title="Billing teams instead of users?">
    By default the plugin bills the signed-in **user**. If your customers are teams (Better
-   Auth's `organization` plugin), read [Choosing a mode](/choosing-a-mode/#who-pays-a-user-or-a-team)
+   Auth's `organization` plugin), read [Choosing a mode](/docs/choosing-a-mode/#who-pays-a-user-or-a-team)
    before you go on: you will add `customer: "organization"` and an `authorizeCustomer`
    check.
    </Aside>
@@ -136,7 +136,7 @@ Type your app's URL in the box at the top and the examples on every page use it.
    Anthropic sends them back to your server, and the plugin sends them on to `callbackURL`.
 
    You should see, when you click the button, your browser leave your app for Anthropic's
-   page. (It won't work fully until the [Console setup](/console-setup/) is done.)
+   page. (It won't work fully until the [Console setup](/docs/console-setup/) is done.)
 
    <Aside type="caution" title="If you see INVALID_CALLBACK_URL">
    `callbackURL` (and `errorCallbackURL`, if you pass one) must pass Better Auth's
@@ -189,12 +189,12 @@ Type your app's URL in the box at the top and the examples on every page use it.
    </Aside>
 
    <Aside type="caution" title="Lesson learned">
-   Re-running the setup doesn't make the key active sooner. Just wait. [Read the lesson](/lessons-learned/#no-active-signing-key-for-15-minutes).
+   Re-running the setup doesn't make the key active sooner. Just wait. [Read the lesson](/docs/lessons-learned/#no-active-signing-key-for-15-minutes).
    </Aside>
 
 7. **Finish the Console setup and link for real.**
 
-   Follow [Claude Console setup](/console-setup/) from top to bottom, put the values in your
+   Follow [Claude Console setup](/docs/console-setup/) from top to bottom, put the values in your
    app's environment, redeploy, and click your Link button.
 
    You should see Anthropic's approval page, then land back on your `callbackURL`. After
@@ -206,6 +206,6 @@ Type your app's URL in the box at the top and the examples on every page use it.
 ## Next
 
 - Not sure about user vs team billing, or whether you need token mode?
-  [Choosing a mode](/choosing-a-mode/).
-- More ways to bill (per-team URLs, raw `fetch`): [Billing requests](/billing-requests/).
-- Something failed? [Errors & troubleshooting](/troubleshooting/).
+  [Choosing a mode](/docs/choosing-a-mode/).
+- More ways to bill (per-team URLs, raw `fetch`): [Billing requests](/docs/billing-requests/).
+- Something failed? [Errors & troubleshooting](/docs/troubleshooting/).

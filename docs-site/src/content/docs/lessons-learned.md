@@ -7,7 +7,7 @@ Hard-won lessons from real setups, **newest first**. Each one has the exact text
 why it happened, and the fix. New lessons are added here as they're learned, and the step or
 troubleshooting entry where each one applies links back to it.
 
-Looking for an error that isn't here? See [Errors & troubleshooting](/troubleshooting/).
+Looking for an error that isn't here? See [Errors & troubleshooting](/docs/troubleshooting/).
 
 ## 2026-12-11: the first real end-to-end run
 
@@ -26,7 +26,7 @@ _Learned 2026-12-11._
   has already approved.
 - **Fix:** in the OAuth app's **API authentication** settings, choose the **Default
   workspace** and save. See
-  [Set the workspace for connection tokens](/console-setup/#5-set-the-workspace-for-connection-tokens).
+  [Set the workspace for connection tokens](/docs/console-setup/#5-set-the-workspace-for-connection-tokens).
 
 ### redirect_uri is not registered
 
@@ -40,7 +40,7 @@ _Learned 2026-12-11._
   domain move, update all three: the redirect URI, the issuer URL
   (`https://your-app.example/api/auth/claude-billing`) and the JWKS URL
   (`https://your-app.example/api/auth/claude-billing/jwks`). See
-  [Changing your domain later](/console-setup/#changing-your-domain-later).
+  [Changing your domain later](/docs/console-setup/#changing-your-domain-later).
 
 ### No active signing key for 15 minutes
 
@@ -51,7 +51,7 @@ _Learned 2026-12-11._
   be published 15 minutes before it is first used.
 - **Fix:** wait until `activeFrom`. Don't re-run the setup expecting it to help: it only
   creates a key if none exists. See
-  [Deploy, then run the first-run setup](/console-setup/#2-deploy-then-run-the-first-run-setup).
+  [Deploy, then run the first-run setup](/docs/console-setup/#2-deploy-then-run-the-first-run-setup).
 
 ### “Expected audience” is nowhere to be found
 
@@ -61,7 +61,7 @@ _Learned 2026-12-11._
 - **Why:** it only appears on the OAuth app's **Client authentication** tab after you choose
   the identity provider and click **Save**.
 - **Fix:** choose the identity provider, set the subject pattern, save, look again. See
-  [Turn on client authentication](/console-setup/#4-turn-on-client-authentication-for-the-oauth-app).
+  [Turn on client authentication](/docs/console-setup/#4-turn-on-client-authentication-for-the-oauth-app).
 
 ### The Console hands you a client secret you don't need
 
@@ -84,7 +84,7 @@ _Learned 2026-12-11._
 - **Fix:** create the rule with subject `better-auth-claude-billing`, an audience you choose
   (for example `https://api.anthropic.com`) that must equal `federationAudience`, and scope
   `workspace:developer`. See
-  [Connect workload](/console-setup/#3-connect-workload-issuer-service-account-and-federation-rule).
+  [Connect workload](/docs/console-setup/#3-connect-workload-issuer-service-account-and-federation-rule).
 
 ### You can't publish an app whose homepage is on workers.dev
 
@@ -95,7 +95,7 @@ _Learned 2026-12-11._
   `*.workers.dev` can't take one. Until the app is published, only its **Test users** can
   link.
 - **Fix:** use your own domain for the homepage (`https://your-app.example`). Until then,
-  add Test users. See [Testing vs published](/console-setup/#1-create-the-oauth-app).
+  add Test users. See [Testing vs published](/docs/console-setup/#1-create-the-oauth-app).
 
 ### Your own organization can link while the app is in testing
 
@@ -117,7 +117,7 @@ _Learned 2026-12-11._
 - **Why:** the plugin checks ID prefixes at startup.
 - **Fix:** while you wait for the real IDs, use `clid_pending`, `fdrl_pending` and the
   all-zero UUID `00000000-0000-0000-0000-000000000000` for `organizationId`. See
-  [the Quickstart](/quickstart/#steps).
+  [the Quickstart](/docs/quickstart/#steps).
 
 ### Cloudflare Workers: “Illegal invocation”, and one auth per isolate
 
@@ -129,7 +129,7 @@ _Learned 2026-12-11._
   `redirect: "error"`, which Workers doesn't accept. Fixed in the package.
 - **Fix:** update the package. Also build `betterAuth()` **once per isolate** (from `env`),
   not per request, so the operator token is cached instead of exchanged on every request.
-  See [Cloudflare Workers](/production/#cloudflare-workers).
+  See [Cloudflare Workers](/docs/production/#cloudflare-workers).
 
 ### Read the server log first
 
@@ -141,7 +141,7 @@ _Learned 2026-12-11._
 - **Fix:** update the package: errors now include Anthropic's own description, and
   link-callback failures are logged as `claudeBilling: …` lines. On Workers, watch them with
   `npx wrangler tail`. See
-  [Check your server logs first](/troubleshooting/#the-messages-people-hit-most).
+  [Check your server logs first](/docs/troubleshooting/#the-messages-people-hit-most).
 
 ### Workers Free: about 50 D1 queries per invocation
 
@@ -151,4 +151,4 @@ _Learned 2026-12-11._
   and stops partway.
 - **Why:** on Workers Free, D1 allows about 50 queries per invocation (Workers Paid: 1,000).
 - **Fix:** process small batches per run and let the next run pick up the rest. See
-  [Cloudflare Workers](/production/#cloudflare-workers).
+  [Cloudflare Workers](/docs/production/#cloudflare-workers).

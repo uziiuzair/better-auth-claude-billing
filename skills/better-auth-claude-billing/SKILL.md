@@ -1,5 +1,4 @@
 ---
-
 name: better-auth-claude-billing
 description: Use when adding "Link your Claude account" / Claude Platform linked billing to an app that uses Better Auth, when wiring better-auth-claude-billing (claudeBilling, createBilledAnthropic, claudeBillingClient), or when debugging its errors such as ANTHROPIC_CONFIG_ERROR, NOT_LINKED, BILLING_NOT_AUTHORIZED, "redirect_uri is not registered" or "No active Claude billing signing key".
 ---
@@ -40,7 +39,9 @@ claudeBilling({
     // with Better Auth's organization plugin: the `member` row for (referenceId, user.id)
     const role = await memberRole(user.id, referenceId); // your own lookup; default roles owner/admin/member
     if (!role) return false;
-    return action === "link" || action === "unlink" ? role === "owner" || role === "admin" : true;
+    return action === "link" || action === "unlink"
+      ? role === "owner" || role === "admin"
+      : true;
   },
   // user mode: avoid sending emails as profile names
   // profileName: ({ referenceId }) => `Customer ${referenceId}`,
@@ -77,7 +78,9 @@ The page reads `?error=<CODE>` on the callback URL after a failed link.
 ```ts
 import { createBilledAnthropic } from "better-auth-claude-billing/anthropic";
 
-const anthropic = await createBilledAnthropic(auth, { headers: request.headers });
+const anthropic = await createBilledAnthropic(auth, {
+  headers: request.headers,
+});
 const msg = await anthropic.messages.create({ model, max_tokens, messages });
 ```
 
@@ -90,7 +93,8 @@ skips customers who can't be billed.
 ```ts
 export function billingErrorCode(err: unknown): string | undefined {
   const e = err as any;
-  for (const x of [e, e?.cause]) if (x?.name === "ClaudeBillingError") return x.code; // before sending
+  for (const x of [e, e?.cause])
+    if (x?.name === "ClaudeBillingError") return x.code; // before sending
   if (typeof e?.body?.code === "string") return e.body.code; // auth.api.* APIError
   const anthropicCode = e?.error?.error?.details?.error_code; // SDK APIError
   return {

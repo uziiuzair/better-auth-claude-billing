@@ -22,7 +22,7 @@ also end with Anthropic's own description of what was wrong.
 :::
 
 :::caution[Lesson learned]
-On Workers, read these lines with `npx wrangler tail`. [Read the lesson](/lessons-learned/#read-the-server-log-first).
+On Workers, read these lines with `npx wrangler tail`. [Read the lesson](/docs/lessons-learned/#read-the-server-log-first).
 :::
 
 ### “No active Claude billing signing key. Run auth.api.claudeBillingSetup(), register the issuer with Anthropic, and wait 15 min for the new key to become active.”
@@ -31,12 +31,12 @@ On Workers, read these lines with `npx wrangler tail`. [Read the lesson](/lesson
   against this database, or it ran less than 15 minutes ago. Anthropic requires a new key to
   be published 15 minutes before it is used.
 - **Fix:** run `auth.api.claudeBillingSetup()` once
-  ([how](/console-setup/#2-deploy-then-run-the-first-run-setup)), register the issuer, and
+  ([how](/docs/console-setup/#2-deploy-then-run-the-first-run-setup)), register the issuer, and
   wait until its `activeFrom` time.
 - **You should see** linking work after `activeFrom`.
 
 :::caution[Lesson learned]
-Re-running the setup doesn't make the key active sooner. [Read the lesson](/lessons-learned/#no-active-signing-key-for-15-minutes).
+Re-running the setup doesn't make the key active sooner. [Read the lesson](/docs/lessons-learned/#no-active-signing-key-for-15-minutes).
 :::
 
 ### “redirect_uri is not registered for this client”
@@ -47,11 +47,11 @@ Re-running the setup doesn't make the key active sooner. [Read the lesson](/less
 - **Fix:** register exactly `https://your-app.example/api/auth/claude-billing/callback` (or
   `<base><redirectPath>`) on
   the OAuth app whose Client ID is in your config. See
-  [Create the OAuth app](/console-setup/#1-create-the-oauth-app).
+  [Create the OAuth app](/docs/console-setup/#1-create-the-oauth-app).
 - **You should see** Anthropic's approval page instead of the error.
 
 :::caution[Lesson learned]
-After a domain move, update the redirect URI, the issuer URL and the JWKS URL. [Read the lesson](/lessons-learned/#redirect_uri-is-not-registered).
+After a domain move, update the redirect URI, the issuer URL and the JWKS URL. [Read the lesson](/docs/lessons-learned/#redirect_uri-is-not-registered).
 :::
 
 ### “no workspace is set for the tokens of this app's connections; set connection_token_workspace_id on the app”
@@ -62,23 +62,23 @@ After a domain move, update the redirect URI, the issuer URL and the JWKS URL. [
 - **Why:** the OAuth app has no workspace set for its connection tokens.
 - **Fix:** in the OAuth app's **API authentication** settings, choose the **Default
   workspace** (the one your operator service account is in) and save. See
-  [Set the workspace for connection tokens](/console-setup/#5-set-the-workspace-for-connection-tokens).
+  [Set the workspace for connection tokens](/docs/console-setup/#5-set-the-workspace-for-connection-tokens).
 - **You should see** the next link attempt succeed.
 
 :::caution[Lesson learned]
-Anthropic's setup guide doesn't mention this setting. [Read the lesson](/lessons-learned/#code-exchange-fails-no-workspace-for-connection-tokens).
+Anthropic's setup guide doesn't mention this setting. [Read the lesson](/docs/lessons-learned/#code-exchange-fails-no-workspace-for-connection-tokens).
 :::
 
 ### I can't find “Expected audience”
 
 - **Why:** it appears on the OAuth app's **Client authentication** tab only after an
   identity provider is chosen and the tab is saved.
-- **Fix:** follow [Turn on client authentication](/console-setup/#4-turn-on-client-authentication-for-the-oauth-app):
+- **Fix:** follow [Turn on client authentication](/docs/console-setup/#4-turn-on-client-authentication-for-the-oauth-app):
   choose the identity provider, set the subject pattern, click **Save**.
 - **You should see** the Expected audience on the tab.
 
 :::caution[Lesson learned]
-It appears only after you choose the identity provider and save. [Read the lesson](/lessons-learned/#expected-audience-is-nowhere-to-be-found).
+It appears only after you choose the identity provider and save. [Read the lesson](/docs/lessons-learned/#expected-audience-is-nowhere-to-be-found).
 :::
 
 ### “Anthropic rejected the operator token exchange (…)”
@@ -87,10 +87,10 @@ It appears only after you choose the identity provider and save. [Read the lesso
   `better-auth-claude-billing`, its audience isn't your `federationAudience`, or
   `federationRuleId` is the wrong `fdrl_` ID.
 - **Fix:** compare the rule in the Console with your config, character by character. See
-  [Connect workload](/console-setup/#3-connect-workload-issuer-service-account-and-federation-rule).
+  [Connect workload](/docs/console-setup/#3-connect-workload-issuer-service-account-and-federation-rule).
 
 :::caution[Lesson learned]
-You need a federation rule, not just an issuer and a service account. [Read the lesson](/lessons-learned/#an-issuer-and-a-service-account-arent-enough-you-need-a-federation-rule).
+You need a federation rule, not just an issuer and a service account. [Read the lesson](/docs/lessons-learned/#an-issuer-and-a-service-account-arent-enough-you-need-a-federation-rule).
 :::
 
 ### `invalid_client`, or the app's signed assertion is rejected
@@ -98,29 +98,29 @@ You need a federation rule, not just an issuer and a service account. [Read the 
 - **Why:** the OAuth app's subject pattern isn't `better-auth-claude-billing`, its issuer
   isn't exactly `https://your-app.example/api/auth/claude-billing`, or `clientAssertionAudience` isn't the app's
   Expected audience.
-- **Fix:** check the [Client authentication tab](/console-setup/#4-turn-on-client-authentication-for-the-oauth-app).
+- **Fix:** check the [Client authentication tab](/docs/console-setup/#4-turn-on-client-authentication-for-the-oauth-app).
 
 ### “Could not decrypt the Claude billing signing key…”
 
 - **Why:** the Better Auth secret changed, so the stored key can't be read.
-- **Fix:** see [Rotating the Better Auth secret](/production/#rotating-the-better-auth-secret).
+- **Fix:** see [Rotating the Better Auth secret](/docs/production/#rotating-the-better-auth-secret).
 
 ### I can't publish the OAuth app
 
 - **Why:** publishing needs a DNS TXT record on your homepage's domain, and shared hosts such
   as `*.workers.dev` can't take one.
 - **Fix:** stay in testing and add **Test users** until you have your own domain. See
-  [Testing vs published](/console-setup/#1-create-the-oauth-app).
+  [Testing vs published](/docs/console-setup/#1-create-the-oauth-app).
 
 :::caution[Lesson learned]
-Use your own domain for the homepage. [Read the lesson](/lessons-learned/#you-cant-publish-an-app-whose-homepage-is-on-workersdev).
+Use your own domain for the homepage. [Read the lesson](/docs/lessons-learned/#you-cant-publish-an-app-whose-homepage-is-on-workersdev).
 :::
 
 ### A team was billed for another team's usage
 
 - **Why:** a `referenceId` taken from request input was passed **without** `headers`, which
   skips `authorizeCustomer`.
-- **Fix:** pass `{ headers, referenceId }`. See [Background jobs](/background-jobs/#the-warning).
+- **Fix:** pass `{ headers, referenceId }`. See [Background jobs](/docs/background-jobs/#the-warning).
 
 ## The three error shapes
 
@@ -200,7 +200,7 @@ Better Auth's `$ERROR_CODES`).
   with no organization given and no active one; or, in user mode, a `referenceId` that isn't
   the session user.
 - **Fix:** check the user is signed in, check your `authorizeCustomer`, and pass the team's
-  ID. See [Choosing a mode](/choosing-a-mode/#if-you-bill-teams).
+  ID. See [Choosing a mode](/docs/choosing-a-mode/#if-you-bill-teams).
 
 ### `LINK_STATE_INVALID` (400)
 
@@ -224,7 +224,7 @@ Better Auth's `$ERROR_CODES`).
   URI or issuer, no active signing key, or a stored secret that can't be decrypted.
 - **Fix:** read the end of the message, then the matching entry in
   [the messages people hit most](#the-messages-people-hit-most). Re-check the
-  [env values table](/console-setup/#8-put-the-values-in-your-app).
+  [env values table](/docs/console-setup/#8-put-the-values-in-your-app).
 
 ### `ANTHROPIC_UNAVAILABLE` (503)
 
@@ -249,11 +249,11 @@ Better Auth's `$ERROR_CODES`).
 
 - **You see:** a billed call fails.
 - **Why:** one of three things: the customer's organization can't be billed (it must pay
-  Anthropic directly, see [who can link](/introduction/#who-can-and-cannot-link)); the link is
+  Anthropic directly, see [who can link](/docs/introduction/#who-can-and-cannot-link)); the link is
   `suspended`; or you called an endpoint linked billing doesn't support (the message then
   says “… is not supported by linked billing”).
 - **Fix:** for the first, tell the customer; for `suspended`, they must unlink or link again;
-  for the last, see [allowed endpoints](/billing-requests/#only-these-endpoints-work).
+  for the last, see [allowed endpoints](/docs/billing-requests/#only-these-endpoints-work).
 
 ### `SPEND_LIMIT_REACHED` (402)
 
@@ -275,7 +275,7 @@ Better Auth's `$ERROR_CODES`).
 - **You see:** `accessToken`, `getClaudeBillingAccessToken` or `{ as: "customer" }` fails.
 - **Why:** these need `tokenMode: true`.
 - **Fix:** turn on token mode if you really need it. See
-  [Choosing a mode](/choosing-a-mode/#where-does-claude-run-operator-mode-or-token-mode).
+  [Choosing a mode](/docs/choosing-a-mode/#where-does-claude-run-operator-mode-or-token-mode).
 
 ### `INVALID_CALLBACK_URL` / `INVALID_ERROR_CALLBACK_URL` (400)
 

@@ -4,7 +4,7 @@ description: Send Claude requests that are billed to the linked customer - creat
 ---
 
 This page assumes the plugin is installed and a customer has linked. If not, start with the
-[Quickstart](/quickstart/).
+[Quickstart](/docs/quickstart/).
 
 ## The recommended way: `createBilledAnthropic`
 
@@ -27,7 +27,7 @@ const message = await anthropic.messages.create({
 You should see a normal Claude reply. The charge goes to the customer's Claude organization.
 
 `{ headers }` picks the customer from the session: the signed-in user, or, in
-[organization mode](/choosing-a-mode/#if-you-bill-teams), the session's **active
+[organization mode](/docs/choosing-a-mode/#if-you-bill-teams), the session's **active
 organization**.
 
 :::caution[If you see NOT_LINKED]
@@ -68,7 +68,7 @@ endpoints, or a separate, normal client billed to you.
   of that.
 - **Errors.** When Anthropic refuses a billed request, the plugin updates the link and fires
   your hooks, then hands the response back unchanged, so the SDK raises its usual error. See
-  [Errors & troubleshooting](/troubleshooting/#the-three-error-shapes) for how to read it.
+  [Errors & troubleshooting](/docs/troubleshooting/#the-three-error-shapes) for how to read it.
 - **SDK options.** Credentials, `baseURL` and `fetch` are set by the plugin. Pass other SDK
   options in the third argument:
 
@@ -78,7 +78,7 @@ endpoints, or a separate, normal client billed to you.
 
 ## Bill a team named in the URL
 
-In [organization mode](/choosing-a-mode/#if-you-bill-teams), a route like `/[team]/chat`
+In [organization mode](/docs/choosing-a-mode/#if-you-bill-teams), a route like `/[team]/chat`
 names the team in its URL. Pass **both** the session and the team:
 
 ```ts
@@ -98,7 +98,7 @@ they don't.
 :::danger[Don't drop the headers]
 `createBilledAnthropic(auth, { referenceId: params.team })` **without** `headers` skips
 `authorizeCustomer` and bills whichever team the URL names. Anyone could bill anyone. The
-`{ referenceId }`-only form is for [background jobs](/background-jobs/) with IDs from your
+`{ referenceId }`-only form is for [background jobs](/docs/background-jobs/) with IDs from your
 own database.
 :::
 

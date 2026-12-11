@@ -3,6 +3,9 @@ import { defineConfig } from "astro/config";
 
 export default defineConfig({
   output: "static",
+  // Served under /docs on the demo Worker (see demo/package.json "deploy").
+  site: "https://billing-demo.uziiuzair.com",
+  base: "/docs",
   integrations: [
     starlight({
       title: "better-auth-claude-billing",

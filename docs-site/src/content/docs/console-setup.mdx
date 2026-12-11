@@ -43,10 +43,10 @@ You don't need to know OAuth to follow along. Here is every term, in one line ea
   `better-auth-claude-billing`.
 - **Audience**: who a signed token is meant for. Anthropic checks it matches what it expects.
 - **Operator token**: the short-lived token your server gets for the service account. In the
-  default [operator mode](/choosing-a-mode/) it sends every billed request.
+  default [operator mode](/docs/choosing-a-mode/) it sends every billed request.
 
 `<base>` below means Better Auth's base URL including its base path, for example
-`https://your-app.example/api/auth`. See [the Quickstart](/quickstart/#a-word-you-will-see-everywhere-baseurl)
+`https://your-app.example/api/auth`. See [the Quickstart](/docs/quickstart/#a-word-you-will-see-everywhere-baseurl)
 if that's new. Type your app's URL in the box at the top of this page and every URL here,
 including the table below, uses it.
 
@@ -67,7 +67,7 @@ committed to git), rotate it in the Console.
 </Aside>
 
 <Aside type="caution" title="Lesson learned">
-The Console offered a client secret on the first real run. The plugin never uses one. [Read the lesson](/lessons-learned/#the-console-hands-you-a-client-secret-you-dont-need).
+The Console offered a client secret on the first real run. The plugin never uses one. [Read the lesson](/docs/lessons-learned/#the-console-hands-you-a-client-secret-you-dont-need).
 </Aside>
 
 ## 1. Create the OAuth app
@@ -93,7 +93,7 @@ The Console offered a client secret on the first real run. The plugin never uses
    </Aside>
 
    <Aside type="caution" title="Lesson learned">
-   This broke on the first real run after a domain move. [Read the lesson](/lessons-learned/#redirect_uri-is-not-registered).
+   This broke on the first real run after a domain move. [Read the lesson](/docs/lessons-learned/#redirect_uri-is-not-registered).
    </Aside>
 
 3. Choose **Bill and link to organizations** and accept the terms.
@@ -112,7 +112,7 @@ The Console offered a client secret on the first real run. The plugin never uses
    You should see your account in the Test users list.
 
    <Aside type="caution" title="Lesson learned">
-   Your own organization can link to the app while it is in testing, which bills your own org. [Read the lesson](/lessons-learned/#your-own-organization-can-link-while-the-app-is-in-testing).
+   Your own organization can link to the app while it is in testing, which bills your own org. [Read the lesson](/docs/lessons-learned/#your-own-organization-can-link-while-the-app-is-in-testing).
    </Aside>
 
 </Steps>
@@ -127,7 +127,7 @@ sources these docs are built from don't cover the rest of the publishing review;
 </Aside>
 
 <Aside type="caution" title="Lesson learned">
-A `*.workers.dev` homepage blocked publishing on the first real run. Use your own domain. [Read the lesson](/lessons-learned/#you-cant-publish-an-app-whose-homepage-is-on-workersdev).
+A `*.workers.dev` homepage blocked publishing on the first real run. Use your own domain. [Read the lesson](/docs/lessons-learned/#you-cant-publish-an-app-whose-homepage-is-on-workersdev).
 </Aside>
 
 ## 2. Deploy, then run the first-run setup
@@ -138,7 +138,7 @@ app is running and has a signing key.
 <Steps>
 
 1. Deploy your app with the plugin installed (placeholders are fine for the values you
-   don't have yet; see the [Quickstart](/quickstart/)). Use the real public URL as Better
+   don't have yet; see the [Quickstart](/docs/quickstart/)). Use the real public URL as Better
    Auth's `baseURL`.
 
    You should see your app answering on its public `https://` URL.
@@ -177,7 +177,7 @@ steps while you wait.
 </Aside>
 
 <Aside type="caution" title="Lesson learned">
-Re-running the setup doesn't make the key active sooner. Just wait. [Read the lesson](/lessons-learned/#no-active-signing-key-for-15-minutes).
+Re-running the setup doesn't make the key active sooner. Just wait. [Read the lesson](/docs/lessons-learned/#no-active-signing-key-for-15-minutes).
 </Aside>
 
 ## 3. Connect workload: issuer, service account and federation rule
@@ -198,7 +198,7 @@ This tells Anthropic to trust tokens your server signs, and which robot account 
    **Explicit URL** needs a public HTTPS URL on port 443, because Anthropic fetches it. For
    `localhost` or a private host, choose the inline option instead and paste `setup.jwks`.
    With inline JWKS you must **paste it again after every key rotation**
-   (see [Going to production](/production/#rotating-the-signing-key)).
+   (see [Going to production](/docs/production/#rotating-the-signing-key)).
    </Aside>
 
 4. Create a **new service account**. The package README says this operator service account
@@ -216,7 +216,7 @@ This tells Anthropic to trust tokens your server signs, and which robot account 
    `identity: { type: "builtin", subject }`, use your value here.
 
    <Aside type="caution" title="Lesson learned">
-   An issuer and a service account alone are not enough: without this rule there is no `fdrl_` ID. [Read the lesson](/lessons-learned/#an-issuer-and-a-service-account-arent-enough-you-need-a-federation-rule).
+   An issuer and a service account alone are not enough: without this rule there is no `fdrl_` ID. [Read the lesson](/docs/lessons-learned/#an-issuer-and-a-service-account-arent-enough-you-need-a-federation-rule).
    </Aside>
 
 6. Copy the **federation rule ID** and the **service account ID**.
@@ -255,7 +255,7 @@ reason.
    </Aside>
 
    <Aside type="caution" title="Lesson learned">
-   Nobody could find this field on the first real run until the tab was saved. [Read the lesson](/lessons-learned/#expected-audience-is-nowhere-to-be-found).
+   Nobody could find this field on the first real run until the tab was saved. [Read the lesson](/docs/lessons-learned/#expected-audience-is-nowhere-to-be-found).
    </Aside>
 
 5. Select the **Operator service account**: the service account from step 3. Click **Save**.
@@ -299,7 +299,7 @@ link again.
 </Aside>
 
 <Aside type="caution" title="Lesson learned">
-Anthropic's setup guide doesn't mention this step, and it fails only at the very end, after the customer approved. [Read the lesson](/lessons-learned/#code-exchange-fails-no-workspace-for-connection-tokens).
+Anthropic's setup guide doesn't mention this step, and it fails only at the very end, after the customer approved. [Read the lesson](/docs/lessons-learned/#code-exchange-fails-no-workspace-for-connection-tokens).
 </Aside>
 
 ## 6. Find your organization UUID
@@ -350,8 +350,8 @@ path changes, update **all three** in the Console:
 
 <Aside type="caution" title="Lesson learned">
 Moving the app to a new domain broke linking with “redirect_uri is not registered for this
-client” on the first real run. [Read the lesson](/lessons-learned/#redirect_uri-is-not-registered).
+client” on the first real run. [Read the lesson](/docs/lessons-learned/#redirect_uri-is-not-registered).
 </Aside>
 
 You should see linking work again on the new domain. If it doesn't, the
-[troubleshooting page](/troubleshooting/) lists each error.
+[troubleshooting page](/docs/troubleshooting/) lists each error.

@@ -13,7 +13,7 @@ The package ships two files for AI coding agents such as Claude Code:
   matches.)
 
 Both are inside the installed package, under `node_modules/better-auth-claude-billing/`.
-Install the package first: see the [Quickstart](/quickstart/).
+Install the package first: see the [Quickstart](/docs/quickstart/).
 
 ## Load the rules
 
@@ -58,5 +58,5 @@ again.
 ## What the agent will ask you to do
 
 An agent can write the code, but it can't click through Anthropic's Console for you. It will
-hand you a setup list; this site's [Claude Console setup](/console-setup/) is the same list
+hand you a setup list; this site's [Claude Console setup](/docs/console-setup/) is the same list
 in click-by-click detail, with the common mistakes next to each step.

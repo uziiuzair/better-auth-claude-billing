@@ -8,7 +8,7 @@ import AppUrlPanel from "../../components/AppUrlPanel.astro";
 <AppUrlPanel />
 
 Read this once before real customers link. It assumes you finished the
-[Console setup](/console-setup/).
+[Console setup](/docs/console-setup/).
 
 ## Rotating the signing key
 
@@ -79,7 +79,7 @@ and ask token-mode customers to link again.
 
 ### Token mode limits
 
-Read these only if you turned on [token mode](/choosing-a-mode/#if-you-turn-on-token-mode).
+Read these only if you turned on [token mode](/docs/choosing-a-mode/#if-you-turn-on-token-mode).
 (A **refresh token** is the long-lived token used to get new short-lived access tokens;
 Anthropic rotates it on every use.)
 
@@ -135,14 +135,14 @@ created, and not updated afterwards.
 
 :::caution[Lesson learned]
 Older plugin versions failed every Anthropic call on Workers with “Illegal invocation”.
-[Read the lesson](/lessons-learned/#cloudflare-workers-illegal-invocation-and-one-auth-per-isolate).
+[Read the lesson](/docs/lessons-learned/#cloudflare-workers-illegal-invocation-and-one-auth-per-isolate).
 On Workers Free, keep background sweeps to small batches.
-[Read the lesson](/lessons-learned/#workers-free-about-50-d1-queries-per-invocation).
+[Read the lesson](/docs/lessons-learned/#workers-free-about-50-d1-queries-per-invocation).
 :::
 
 ## Things the plugin does not do
 
-- It doesn't call Anthropic's Admin API; the [Console setup](/console-setup/) stays manual.
+- It doesn't call Anthropic's Admin API; the [Console setup](/docs/console-setup/) stays manual.
 - It doesn't rotate keys on a schedule; you run `claudeBillingRotateKey()`.
 - There are no webhooks from Anthropic, so unlinks are noticed on the next refused request,
   failed refresh, or `status({ query: { refresh: true } })`.

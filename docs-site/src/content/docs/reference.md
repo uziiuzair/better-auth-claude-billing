@@ -3,8 +3,8 @@ title: Configuration & server API
 description: Every option, HTTP endpoint, server-only function, client method and export.
 ---
 
-Tables for looking things up. For a guided path, start at the [Quickstart](/quickstart/).
-IDs and audiences in the first table come from the [Console setup](/console-setup/).
+Tables for looking things up. For a guided path, start at the [Quickstart](/docs/quickstart/).
+IDs and audiences in the first table come from the [Console setup](/docs/console-setup/).
 
 ## Options
 
@@ -26,10 +26,10 @@ Pass these to `claudeBilling({ ... })`.
 | ------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `serviceAccountId`  | none                         | Must start with `svac_`.                                                                                                                                                                       |
 | `workspaceId`       | none                         | Must start with `wrkspc_`.                                                                                                                                                                     |
-| `customer`          | `"user"`                     | `"user"` bills the session user; `"organization"` bills an organization. See [Choosing a mode](/choosing-a-mode/).                                                                             |
+| `customer`          | `"user"`                     | `"user"` bills the session user; `"organization"` bills an organization. See [Choosing a mode](/docs/choosing-a-mode/).                                                                             |
 | `authorizeCustomer` | none                         | `({ user, session, referenceId, action }) => boolean \| Promise<boolean>`. **Required** when `customer` is `"organization"`. Return exactly `true` to allow. `action`: `link`, `unlink`, `status`, `access-token`, `bill`. |
-| `profileName`       | user's name, else email, else ID | `(ctx) => string`: the name sent to Anthropic for the customer's profile. `ctx` has `referenceId`, `referenceType`, `userId`, `user`, `session`. See [privacy](/production/#profile-names-and-privacy). |
-| `tokenMode`         | `false`                      | Adds `offline_access` and stores customer tokens. See [token mode](/choosing-a-mode/#if-you-turn-on-token-mode).                                                                                 |
+| `profileName`       | user's name, else email, else ID | `(ctx) => string`: the name sent to Anthropic for the customer's profile. `ctx` has `referenceId`, `referenceType`, `userId`, `user`, `session`. See [privacy](/docs/production/#profile-names-and-privacy). |
+| `tokenMode`         | `false`                      | Adds `offline_access` and stores customer tokens. See [token mode](/docs/choosing-a-mode/#if-you-turn-on-token-mode).                                                                                 |
 | `identity`          | built-in issuer              | `{ type: "builtin", subject?, keyAlgorithm?: "ES256" \| "RS256" }` (subject default `better-auth-claude-billing`, algorithm default `ES256`) or `{ type: "custom", getAssertion({ audience }) => Promise<string> }`. With `custom`, the issuer routes are not served (404). |
 | `redirectPath`      | `"/claude-billing/callback"` | Must start with `/`. A custom value must also be registered on the OAuth app.                                                                                                                  |
 | `hooks`             | none                         | `onLinked`, `onUnlinked`, `onRefreshFailed`, `onBillingError`. Each gets an event with `referenceId`. A hook that throws is logged and ignored.                                                 |
@@ -113,13 +113,13 @@ Call these as `auth.api.*`. They are never reachable over HTTP.
 | Function                                                                                        | Does                                                                                               |
 | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `claudeBillingSetup()`                                                                          | Creates the first signing key if none exists. Returns `{ issuer, jwksUri, jwks, activeFrom }`.     |
-| `claudeBillingRotateKey()`                                                                      | Publishes a new key. Same return shape. See [rotation](/production/#rotating-the-signing-key).     |
+| `claudeBillingRotateKey()`                                                                      | Publishes a new key. Same return shape. See [rotation](/docs/production/#rotating-the-signing-key).     |
 | `getClaudeBillingContext({ headers, body?: { referenceId } } \| { body: { referenceId } })`     | Everything for one operator-mode billed request: `{ referenceId, userProfileId, operatorToken, headers, billingPolicy }`. |
 | `getClaudeBillingAccessToken({ headers, body?: { referenceId } } \| { body: { referenceId } })` | Token mode: `{ referenceId, accessToken, expiresAt }`.                                             |
 | `claudeBillingUnlinkCustomer({ body: { referenceId } })`                                        | Unlinks that customer without a session. Returns `{ status }` (`not_linked` if none).              |
 
 The `{ body: { referenceId } }` form skips all checks. Use it only with IDs from your own
-database: see [Background jobs](/background-jobs/#the-warning).
+database: see [Background jobs](/docs/background-jobs/#the-warning).
 
 ## `createBilledAnthropic`
 
@@ -138,7 +138,7 @@ createBilledAnthropic(
 - `client`: other `@anthropic-ai/sdk` options. Credentials, `baseURL` and `fetch` are set by
   the plugin.
 
-See [Billing requests](/billing-requests/).
+See [Billing requests](/docs/billing-requests/).
 
 ## Client methods
 
@@ -179,4 +179,4 @@ Pending link attempts use Better Auth's existing `verification` table.
 | `better-auth-claude-billing/client`      | `claudeBillingClient`                                                                                                                           |
 | `better-auth-claude-billing/anthropic`   | `createBilledAnthropic`, type `BillingContext`                                                                                                  |
 
-Error codes and their meanings: [Errors & troubleshooting](/troubleshooting/#every-error-code).
+Error codes and their meanings: [Errors & troubleshooting](/docs/troubleshooting/#every-error-code).

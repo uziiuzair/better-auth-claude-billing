@@ -8,3 +8,4 @@ demo/.wrangler
 demo/.secrets.local
 docs-site/dist
 docs-site/.astro
+demo/public/docs

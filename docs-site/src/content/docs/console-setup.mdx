@@ -1,0 +1,304 @@
+---
+title: Claude Console setup
+description: Click by click, in the order that works - the OAuth app, the first-run setup, Connect workload, client authentication, and the values your app needs.
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+You do this once, in [Anthropic's Console](https://platform.claude.com), for **your**
+organization (the one that owns the app, not your customers'). The plugin never calls
+Anthropic's Admin API, so nothing here is automated.
+
+**Do the steps in this order.** Some screens need something from an earlier step, and one
+step needs your app to be deployed first.
+
+Anthropic's own guides, if you want the official wording:
+[Set up your app for linked billing](https://platform.claude.com/docs/en/manage-claude/oauth-apps/linked-billing/set-up-your-app),
+[OAuth apps overview](https://platform.claude.com/docs/en/manage-claude/oauth-apps/overview) and
+[Workload identity federation](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation).
+Where they disagree with this page, they win.
+
+## Words on this page
+
+You don't need to know OAuth to follow along. Here is every term, in one line each:
+
+- **OAuth app**: the record at Anthropic that stands for your app. Customers approve it when
+  they link.
+- **Redirect URI**: the address on your server where Anthropic sends the customer back after
+  they approve.
+- **Issuer**: a URL that says "tokens signed by this key come from me". The plugin is its own
+  issuer, at `<base>/claude-billing`.
+- **JWKS** (JSON Web Key Set): the public half of the plugin's signing keys, published at a
+  URL so Anthropic can check the signatures. The private half never leaves your server.
+- **Workload identity federation**: Anthropic's way of trusting tokens your server signs,
+  instead of a stored secret. "Connect workload" in the Console sets it up.
+- **Service account**: a robot member of your Anthropic organization. Your server acts as it.
+- **Federation rule**: Anthropic's rule that says "a token from this issuer, with this
+  subject and this audience, may act as this service account".
+- **Subject**: the name written inside each signed token. The plugin uses
+  `better-auth-claude-billing`.
+- **Audience**: who a signed token is meant for. Anthropic checks it matches what it expects.
+- **Operator token**: the short-lived token your server gets for the service account. In the
+  default [operator mode](/choosing-a-mode/) it sends every billed request.
+
+`<base>` below means Better Auth's base URL including its base path, for example
+`https://app.example.com/api/auth`. See [the Quickstart](/quickstart/#a-word-you-will-see-everywhere-baseurl)
+if that's new. Write your **real** host into every URL.
+
+<Aside type="tip" title="You never need a client secret">
+The plugin proves who it is with tokens it signs itself. If the Console ever shows you an
+OAuth client secret (it starts `sk-ant-ocs…`), you don't need it: **don't paste it
+anywhere**, not in your code and not in your environment. If it was exposed (pasted in chat,
+committed to git), rotate it in the Console.
+</Aside>
+
+## 1. Create the OAuth app
+
+<Steps>
+
+1. In the Console, go to **OAuth apps** and click **Create**.
+
+2. Set the **redirect URI** to:
+
+   ```
+   <base>/claude-billing/callback
+   ```
+
+   For example `https://app.example.com/api/auth/claude-billing/callback`. It must match
+   **exactly**: same scheme, host, path, no trailing slash.
+
+   <Aside type="caution" title="If you see “redirect_uri is not registered for this client” later">
+   The URI here differs from the one your app sends. Common causes: a trailing slash, an old
+   domain, `http` vs `https`, a different base path, or the wrong OAuth app's client ID in
+   your config. If you set a custom `redirectPath` option, the URI is `<base><redirectPath>`
+   and that exact URI must be registered here.
+   </Aside>
+
+3. Choose **Bill and link to organizations** and accept the terms.
+
+4. You will see **two** dialogs about authentication. Click **Skip for now** on **both**.
+   Client authentication needs your issuer, which doesn't exist yet; you come back to these
+   settings in [step 4](#4-turn-on-client-authentication-for-the-oauth-app) and
+   [step 5](#5-set-the-workspace-for-connection-tokens).
+
+5. Copy the **Client ID**.
+
+   You should see an ID that starts with `clid_`. This becomes `CLAUDE_CLIENT_ID`.
+
+6. Under **Test users**, add yourself (and anyone else who will test linking).
+
+   You should see your account in the Test users list.
+
+</Steps>
+
+<Aside type="note" title="Testing vs published: who can link">
+A new OAuth app is in testing: only its **Test users** can link. To let anyone link, you
+publish the app, and publishing needs a **DNS TXT record on your homepage's domain**. Shared
+hosts such as `*.workers.dev` can't take a TXT record, so on one of those you can't publish.
+That's fine: stay in testing, add Test users, and publish once you have your own domain. The
+sources these docs are built from don't cover the rest of the publishing review; see
+[Anthropic's OAuth apps overview](https://platform.claude.com/docs/en/manage-claude/oauth-apps/overview).
+</Aside>
+
+## 2. Deploy, then run the first-run setup
+
+The next Console screen asks for your issuer and its JWKS URL, and those only work once your
+app is running and has a signing key.
+
+<Steps>
+
+1. Deploy your app with the plugin installed (placeholders are fine for the values you
+   don't have yet; see the [Quickstart](/quickstart/)). Use the real public URL as Better
+   Auth's `baseURL`.
+
+   You should see your app answering on its public `https://` URL.
+
+2. Run the setup **once**, from a server script or an admin-only route that uses the same
+   database and base URL as the deployed app:
+
+   ```ts
+   const setup = await auth.api.claudeBillingSetup(); // server-only, never over HTTP
+   console.log(setup.issuer); // <base>/claude-billing
+   console.log(setup.jwksUri); // <base>/claude-billing/jwks
+   console.log(setup.jwks); // the JWKS itself, for the inline option
+   console.log(setup.activeFrom); // the key can sign from this time
+   ```
+
+   You should see an `issuer`, a `jwksUri`, a `jwks` object and an `activeFrom` about 15
+   minutes in the future. Running it again is safe; it only creates a key if none exists.
+
+3. Open `jwksUri` in your browser.
+
+   You should see a JSON object with a `keys` array holding one key.
+
+   <Aside type="caution" title="If the JWKS URL returns 404">
+   Check the URL against `<base>`, including the base path. If you configured
+   `identity: { type: "custom" }`, the plugin doesn't serve the issuer routes at all; you
+   bring your own issuer.
+   </Aside>
+
+</Steps>
+
+<Aside type="note" title="Why 15 minutes?">
+Anthropic requires a new signing key to be published at least 15 minutes before it is first
+used. So a new key becomes active 15 minutes after it is created, and until then linking
+fails with “No active Claude billing signing key…”. That is expected. Carry on with the next
+steps while you wait.
+</Aside>
+
+## 3. Connect workload: issuer, service account and federation rule
+
+This tells Anthropic to trust tokens your server signs, and which robot account they act as.
+
+<Steps>
+
+1. In the Console, open **workload identity** and choose **Connect workload**.
+
+2. **Issuer**: paste `setup.issuer` from step 2 (`<base>/claude-billing`).
+
+3. **JWKS source**: choose **Explicit URL** and paste `setup.jwksUri`
+   (`<base>/claude-billing/jwks`).
+
+   <Aside type="caution" title="If your app isn't on a public HTTPS address">
+   **Explicit URL** needs a public HTTPS URL on port 443, because Anthropic fetches it. For
+   `localhost` or a private host, choose the inline option instead and paste `setup.jwks`.
+   With inline JWKS you must **paste it again after every key rotation**
+   (see [Going to production](/production/#rotating-the-signing-key)).
+   </Aside>
+
+4. Create a **new service account**. The package README says this operator service account
+   belongs in your app's **default workspace**.
+
+5. Create a **federation rule** for it with:
+
+   | Field    | Value                                                                    |
+   | -------- | ------------------------------------------------------------------------ |
+   | Subject  | `better-auth-claude-billing`                                             |
+   | Audience | any value you choose, for example `https://api.anthropic.com`; write it down |
+   | Scope    | `workspace:developer`                                                    |
+
+   The subject is the name the plugin writes into its tokens. If you changed it with
+   `identity: { type: "builtin", subject }`, use your value here.
+
+6. Copy the **federation rule ID** and the **service account ID**.
+
+   You should see a rule ID starting `fdrl_` (this becomes `CLAUDE_FEDERATION_RULE_ID`) and a
+   service account ID starting `svac_` (`CLAUDE_SERVICE_ACCOUNT_ID`). The audience you chose
+   becomes `CLAUDE_FEDERATION_AUDIENCE`, exactly as you typed it.
+
+</Steps>
+
+<Aside type="caution" title="If you see “Anthropic rejected the operator token exchange…”">
+This is an `ANTHROPIC_CONFIG_ERROR`. The federation rule's subject or audience doesn't match
+the plugin (subject `better-auth-claude-billing`, audience = your `federationAudience`), or
+`federationRuleId` is the wrong `fdrl_` ID. The end of the message carries Anthropic's own
+reason.
+</Aside>
+
+## 4. Turn on client authentication for the OAuth app
+
+<Steps>
+
+1. Go back to your OAuth app and open its **Client authentication** tab.
+
+2. Set the **identity provider** to the issuer you connected in step 3.
+
+3. Set the **subject pattern** to `better-auth-claude-billing` (or your custom subject).
+
+4. Click **Save**.
+
+   You should see an **Expected audience** value appear on the tab. Copy it: it becomes
+   `CLAUDE_CLIENT_ASSERTION_AUDIENCE`.
+
+   <Aside type="caution" title="If you can't find “Expected audience”">
+   It only appears **after** an identity provider is chosen and the tab is saved. Finish
+   steps 2 to 4 above, save, and look again.
+   </Aside>
+
+5. Select the **Operator service account**: the service account from step 3. Click **Save**.
+
+   You should see that service account shown as the operator.
+
+</Steps>
+
+<Aside type="caution" title="If you see invalid_client or “assertion rejected”">
+Anthropic didn't accept the plugin's signed token for your app. Usually the subject pattern
+isn't `better-auth-claude-billing`, or the issuer isn't exactly `<base>/claude-billing`.
+Also check that `clientAssertionAudience` is the Expected audience from this tab, not the
+federation rule's audience.
+</Aside>
+
+## 5. Set the workspace for connection tokens
+
+The OAuth app must know which workspace its customers' connection tokens belong to. This is
+in the app's **API authentication** settings: the same dialog you clicked **Skip for now** on
+when you created the app.
+
+<Steps>
+
+1. Open your OAuth app's **API authentication** settings.
+
+2. Choose the **Default workspace**: the workspace your operator service account from
+   [step 3](#3-connect-workload-issuer-service-account-and-federation-rule) is in.
+
+3. Click **Save**.
+
+   You should see the Default workspace shown as the app's workspace.
+
+</Steps>
+
+<Aside type="caution" title="If you see “no workspace is set for the tokens of this app's connections”">
+The full message is `400 unauthorized_client: no workspace is set for the tokens of this
+app's connections; set connection_token_workspace_id on the app`. It appears when a customer
+comes back from Anthropic's approval page and the code exchange fails. Do this step, then
+link again.
+</Aside>
+
+## 6. Find your organization UUID
+
+Your organization's UUID is in your Console's organization settings. (The sources these docs
+are built from say only "Console settings", not the exact screen.)
+
+You should see a UUID like `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`. It becomes
+`CLAUDE_ORGANIZATION_ID`.
+
+## 7. Wait for the key
+
+Check the `activeFrom` time from [step 2](#2-deploy-then-run-the-first-run-setup). Linking
+works only after it.
+
+## 8. Put the values in your app
+
+None of these are secrets, but keeping them in your environment makes changes easy.
+
+| Environment variable               | Plugin option             | Where you got it                                         | Looks like     |
+| ---------------------------------- | ------------------------- | -------------------------------------------------------- | -------------- |
+| `CLAUDE_CLIENT_ID`                 | `clientId`                | OAuth app, step 1                                        | `clid_...`     |
+| `CLAUDE_ORGANIZATION_ID`           | `organizationId`          | Console settings, step 6                                 | a UUID         |
+| `CLAUDE_FEDERATION_RULE_ID`        | `federationRuleId`        | Connect workload, step 3                                 | `fdrl_...`     |
+| `CLAUDE_SERVICE_ACCOUNT_ID`        | `serviceAccountId`        | Connect workload, step 3 (optional)                      | `svac_...`     |
+| `CLAUDE_CLIENT_ASSERTION_AUDIENCE` | `clientAssertionAudience` | OAuth app's Client authentication tab, step 4            | Console's value |
+| `CLAUDE_FEDERATION_AUDIENCE`       | `federationAudience`      | The audience you chose for the federation rule, step 3   | your value     |
+| `CLAUDE_WORKSPACE_ID`              | `workspaceId`             | Optional; the sources don't say where to find it         | `wrkspc_...`   |
+
+Then redeploy and click your **Link your Claude account** button as one of the Test users.
+
+You should see Anthropic's approval page, then land back on your app's `callbackURL`, linked.
+
+<Aside type="caution" title="Two audiences, easy to swap">
+`clientAssertionAudience` is the OAuth app's **Expected audience** (step 4).
+`federationAudience` is the audience **you chose** for the federation rule (step 3). Putting
+one in the other's place gives an `ANTHROPIC_CONFIG_ERROR`.
+</Aside>
+
+## Changing your domain later
+
+The redirect URI, the issuer and the JWKS URL all contain your host. If your domain or base
+path changes, update **all three** in the Console:
+
+1. The OAuth app's redirect URI (`<new base>/claude-billing/callback`).
+2. The workload identity issuer (`<new base>/claude-billing`).
+3. Its JWKS URL (`<new base>/claude-billing/jwks`), or re-paste the inline JWKS.
+
+You should see linking work again on the new domain. If it doesn't, the
+[troubleshooting page](/troubleshooting/) lists each error.

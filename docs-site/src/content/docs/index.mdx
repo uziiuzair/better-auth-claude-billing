@@ -1,0 +1,39 @@
+---
+title: better-auth-claude-billing
+description: A Better Auth plugin for Claude Platform linked billing. Your customers link their own Claude organization, and the Claude calls you make for them are billed to them.
+template: splash
+hero:
+  title: Let your users pay for their own Claude.
+  tagline: A Better Auth plugin for Claude Platform linked billing. Your customers click "Link your Claude account", and the Claude API calls you make for them are billed to their Claude organization, not yours. No API key changes hands.
+  actions:
+    - text: Quickstart
+      link: /quickstart/
+      icon: right-arrow
+      variant: primary
+    - text: Live demo
+      link: https://billing-demo.uziiuzair.com
+      icon: external
+      variant: secondary
+---
+
+import { Card, CardGrid } from "@astrojs/starlight/components";
+
+<CardGrid>
+  <Card title="One button for your customers" icon="seti:pipeline">
+    Customers approve on Anthropic's own page and come back linked. The plugin handles the
+    OAuth flow, the signed tokens and the per-customer profile for you.
+  </Card>
+  <Card title="Bill with a normal Claude client" icon="rocket">
+    `createBilledAnthropic` gives you the usual `@anthropic-ai/sdk` client. Every request it
+    sends is billed to the customer it was made for.
+  </Card>
+  <Card title="Safe by default" icon="approve-check">
+    No client secret to store, no fallback to your own API key, and endpoints that can't be
+    billed are refused before anything leaves your server.
+  </Card>
+</CardGrid>
+
+New here? Start with the [Introduction](/introduction/) to see whether linked billing fits your
+app, then follow the [Quickstart](/quickstart/).
+
+Linked billing is a **beta** feature of Claude Platform, and this plugin is beta too.

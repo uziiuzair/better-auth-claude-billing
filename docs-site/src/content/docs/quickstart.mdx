@@ -1,0 +1,198 @@
+---
+title: Quickstart
+description: Install the plugin, add the server and client config, create the tables, and make your first billed Claude call.
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+This page gets the code in place. You will also need a few values from Anthropic's Console;
+[Claude Console setup](/console-setup/) walks through those click by click. It is fine to do
+the code first and fill in the values later.
+
+Before you start you need an app that already signs users in with
+[Better Auth](https://better-auth.com) `^1.7.0`.
+
+## A word you will see everywhere: `baseURL`
+
+Better Auth serves its routes under one address, its **base URL**, which includes its base
+path. With Better Auth's defaults that is your site plus `/api/auth`, for example
+`https://app.example.com/api/auth`. These docs write it as `<base>`. The plugin's own routes
+live under `<base>/claude-billing/...`.
+
+## Steps
+
+<Steps>
+
+1. **Install the package.**
+
+   ```sh
+   pnpm add better-auth-claude-billing
+   # optional, but recommended: the ready-made billed Claude client needs it
+   pnpm add @anthropic-ai/sdk
+   ```
+
+   You should see `better-auth-claude-billing` (and `@anthropic-ai/sdk`) in your
+   `package.json` dependencies.
+
+   <Aside type="caution" title="If you see a peer dependency warning">
+   The plugin needs `better-auth` `^1.7.0` and, if you use it, `@anthropic-ai/sdk`
+   `>=1.18.0 <2`. Version 1.18.0 is the first SDK version that does not retry errors thrown
+   from middleware, which keeps token refreshes from being retried. Upgrade the package the
+   warning names.
+   </Aside>
+
+2. **Add the plugin to your Better Auth server config.**
+
+   ```ts
+   // auth.ts
+   import { betterAuth } from "better-auth";
+   import { claudeBilling } from "better-auth-claude-billing";
+
+   export const auth = betterAuth({
+     // ...your existing config
+     plugins: [
+       claudeBilling({
+         clientId: process.env.CLAUDE_CLIENT_ID!, // clid_...
+         organizationId: process.env.CLAUDE_ORGANIZATION_ID!, // your Anthropic org UUID
+         federationRuleId: process.env.CLAUDE_FEDERATION_RULE_ID!, // fdrl_...
+         serviceAccountId: process.env.CLAUDE_SERVICE_ACCOUNT_ID, // svac_... (optional)
+         clientAssertionAudience: process.env.CLAUDE_CLIENT_ASSERTION_AUDIENCE!, // "Expected audience"
+         federationAudience: process.env.CLAUDE_FEDERATION_AUDIENCE!, // the rule's audience
+       }),
+     ],
+   });
+   ```
+
+   Each value comes from Anthropic's Console. The [env values table](/console-setup/#8-put-the-values-in-your-app)
+   says where to find each one. None of them is a secret.
+
+   You should see your app start as before.
+
+   <Aside type="caution" title='If you see “claudeBilling: clientId must be a string starting with "clid_"”'>
+   The plugin checks ID prefixes when it starts: `clid_` for `clientId`, `fdrl_` for
+   `federationRuleId`, and, when set, `svac_` for `serviceAccountId` and `wrkspc_` for
+   `workspaceId`. It also needs `organizationId`, `clientAssertionAudience` and
+   `federationAudience` to be non-empty. If you don't have a value yet, use a placeholder with
+   the right prefix, such as `fdrl_pending`, and replace it after the Console setup.
+   </Aside>
+
+   <Aside type="note" title="Billing teams instead of users?">
+   By default the plugin bills the signed-in **user**. If your customers are teams (Better
+   Auth's `organization` plugin), read [Choosing a mode](/choosing-a-mode/#who-pays-a-user-or-a-team)
+   before you go on: you will add `customer: "organization"` and an `authorizeCustomer`
+   check.
+   </Aside>
+
+3. **Create the plugin's database tables.**
+
+   The plugin adds two tables through Better Auth's schema: `claudeBillingLink` (one row per
+   customer) and `claudeBillingKey` (the plugin's signing keys). Create them the way you
+   create any Better Auth plugin's tables:
+
+   ```sh
+   npx auth@latest generate   # or: npx @better-auth/cli generate
+   npx auth@latest migrate    # Kysely adapter only; otherwise apply the generated schema yourself
+   ```
+
+   You can also run migrations from code with `getMigrations(auth.options)` from
+   `better-auth/db/migration`, which is what the [live demo](https://billing-demo.uziiuzair.com)
+   does.
+
+   You should see `claudeBillingLink` and `claudeBillingKey` in your database.
+
+   <Aside type="note" title="Which databases work?">
+   Tested: memory and SQLite (through Kysely). Other Better Auth adapters (Drizzle, Prisma,
+   MongoDB, other SQL dialects) are expected to work but are not tested. Your adapter's
+   `updateMany` must return the number of rows it changed; Better Auth's built-in adapters
+   do.
+   </Aside>
+
+4. **Add the client plugin and a Link button.**
+
+   ```ts
+   // auth-client.ts
+   import { createAuthClient } from "better-auth/client";
+   import { claudeBillingClient } from "better-auth-claude-billing/client";
+
+   export const authClient = createAuthClient({ plugins: [claudeBillingClient()] });
+   ```
+
+   Then, on your settings page, call `link` when the user clicks your button:
+
+   ```ts
+   await authClient.claudeBilling.link({ callbackURL: "/settings/billing" });
+   ```
+
+   `link` sends the browser to Anthropic's approval page. After the customer approves,
+   Anthropic sends them back to your server, and the plugin sends them on to `callbackURL`.
+
+   You should see, when you click the button, your browser leave your app for Anthropic's
+   page. (It won't work fully until the [Console setup](/console-setup/) is done.)
+
+   <Aside type="caution" title="If you see INVALID_CALLBACK_URL">
+   `callbackURL` (and `errorCallbackURL`, if you pass one) must pass Better Auth's
+   **trusted origins** check. Add your app's origin to Better Auth's `trustedOrigins`, or use
+   a relative URL. A relative URL is resolved against your **auth server's** origin; if your
+   app and auth server are on different origins, pass a full URL.
+   </Aside>
+
+5. **Make one billed call on the server.**
+
+   In any server route that has the user's session (their request headers):
+
+   ```ts
+   import { createBilledAnthropic } from "better-auth-claude-billing/anthropic";
+
+   const anthropic = await createBilledAnthropic(auth, { headers: request.headers });
+   const message = await anthropic.messages.create({
+     model: "claude-haiku-4-5",
+     max_tokens: 256,
+     messages: [{ role: "user", content: "Hello" }],
+   });
+   ```
+
+   This is the normal `@anthropic-ai/sdk` client. The only difference is who pays.
+
+   You should see, once the customer has linked, a normal Claude reply. Before they link,
+   this throws a `ClaudeBillingError` with code `NOT_LINKED`; show your Link button then.
+
+6. **Deploy, then run the first-run setup once.**
+
+   The plugin signs its tokens with its own key. Create that key once, from a server script
+   or an admin-only route that uses the **same database and the same base URL** as your
+   deployed app:
+
+   ```ts
+   const setup = await auth.api.claudeBillingSetup(); // server-only, not reachable over HTTP
+   console.log(setup.issuer); // the issuer URL to register at Anthropic
+   console.log(setup.jwksUri); // the public key URL to register at Anthropic
+   console.log(setup.activeFrom); // the key can sign from this time
+   ```
+
+   You should see an `issuer` ending in `/claude-billing`, a `jwksUri` ending in
+   `/claude-billing/jwks`, and an `activeFrom` time about 15 minutes from now. Running it
+   again is safe: it only creates a key if none exists.
+
+   <Aside type="caution" title="If you see “No active Claude billing signing key…”">
+   For the first 15 minutes after setup, linking fails with this message. That is normal:
+   Anthropic requires a new key to be published 15 minutes before it is used. Wait until
+   `activeFrom`. If you never ran setup, run it now.
+   </Aside>
+
+7. **Finish the Console setup and link for real.**
+
+   Follow [Claude Console setup](/console-setup/) from top to bottom, put the values in your
+   app's environment, redeploy, and click your Link button.
+
+   You should see Anthropic's approval page, then land back on your `callbackURL`. After
+   that, `authClient.claudeBilling.status()` returns `data.status === "linked"` and the call
+   from step 5 returns a reply billed to the customer.
+
+</Steps>
+
+## Next
+
+- Not sure about user vs team billing, or whether you need token mode?
+  [Choosing a mode](/choosing-a-mode/).
+- More ways to bill (per-team URLs, raw `fetch`): [Billing requests](/billing-requests/).
+- Something failed? [Errors & troubleshooting](/troubleshooting/).

@@ -1,4 +1,4 @@
-import { betterAuth } from "better-auth";
+import { type BetterAuthOptions, betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { getMigrations } from "better-auth/db/migration";
 import { organization } from "better-auth/plugins/organization";
@@ -20,6 +20,8 @@ export interface AuthOptions {
   secret?: string;
   /** Better Auth's versioned secrets (newest first). */
   secrets?: { version: number; value: string }[];
+  /** Better Auth's rate limiter (off by default outside production). */
+  rateLimit?: BetterAuthOptions["rateLimit"];
 }
 
 export async function makeAuth(
@@ -50,6 +52,7 @@ export async function makeAuth(
       ...(a.basePath ? { basePath: a.basePath } : {}),
       ...(secret !== undefined ? { secret } : {}),
       ...(a.secrets ? { secrets: a.secrets } : {}),
+      ...(a.rateLimit ? { rateLimit: a.rateLimit } : {}),
       database,
       emailAndPassword: { enabled: true },
       plugins: isOrg ? [organization(), plugin] : [plugin],

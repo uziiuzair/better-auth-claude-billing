@@ -254,24 +254,44 @@ const anthropic = await createBilledAnthropic(auth, { referenceId: job.organizat
 
 ## Configuration reference
 
-| Option                    | Default                      | Notes                                                                                                                                                                                                      |
-| ------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `clientId`                | required                     | OAuth app client id (`clid_...`).                                                                                                                                                                          |
-| `organizationId`          | required                     | Your Anthropic organization UUID.                                                                                                                                                                          |
-| `federationRuleId`        | required                     | `fdrl_...`.                                                                                                                                                                                                |
-| `clientAssertionAudience` | required                     | The app's "Expected audience".                                                                                                                                                                             |
-| `federationAudience`      | required                     | The federation rule's audience.                                                                                                                                                                            |
-| `serviceAccountId`        | none                         | `svac_...`.                                                                                                                                                                                                |
-| `workspaceId`             | none                         | `wrkspc_...`.                                                                                                                                                                                              |
-| `customer`                | `"user"`                     | `"user"` bills the session user. `"organization"` bills an organization.                                                                                                                                   |
-| `authorizeCustomer`       | none                         | `({ user, session, referenceId, action }) => boolean`. **Required** when `customer` is `"organization"`. Return exactly `true` to allow. `action` is `link`, `unlink`, `status`, `access-token` or `bill`. |
-| `profileName`             | see below                    | `(ctx) => string`, the name sent to Anthropic for the customer's user profile. `ctx` has `referenceId`, `referenceType`, `userId`, `user`, `session`.                                                      |
-| `tokenMode`               | `false`                      | See [token mode](#operator-mode-vs-token-mode).                                                                                                                                                            |
-| `identity`                | built-in                     | `{ type: "builtin", subject?, keyAlgorithm?: "ES256" \| "RS256" }` or `{ type: "custom", getAssertion({ audience }) => Promise<string> }`. With `custom`, the issuer endpoints are not mounted (404).      |
-| `redirectPath`            | `"/claude-billing/callback"` | Must start with `/`. A custom value must also be registered in the Anthropic OAuth app.                                                                                                                    |
-| `hooks`                   | none                         | `onLinked`, `onUnlinked`, `onRefreshFailed`, `onBillingError`. Each receives an event with `referenceId`. A hook that throws is logged and ignored.                                                        |
-| `fetch`                   | `globalThis.fetch`           | For tests and custom transports. **It must not retry**: it also carries token refreshes, and a refresh token resent outside Anthropic's 30-second window silently revokes the customer's link.             |
-| `authHost`, `apiHost`     | Anthropic production         | Overridable for tests only.                                                                                                                                                                                |
+| Option                    | Default                      | Notes                                                                                                                                                                                                           |
+| ------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `clientId`                | required                     | OAuth app client id (`clid_...`).                                                                                                                                                                               |
+| `organizationId`          | required                     | Your Anthropic organization UUID.                                                                                                                                                                               |
+| `federationRuleId`        | required                     | `fdrl_...`.                                                                                                                                                                                                     |
+| `clientAssertionAudience` | required                     | The app's "Expected audience".                                                                                                                                                                                  |
+| `federationAudience`      | required                     | The federation rule's audience.                                                                                                                                                                                 |
+| `serviceAccountId`        | none                         | `svac_...`.                                                                                                                                                                                                     |
+| `workspaceId`             | none                         | `wrkspc_...`.                                                                                                                                                                                                   |
+| `customer`                | `"user"`                     | `"user"` bills the session user. `"organization"` bills an organization.                                                                                                                                        |
+| `authorizeCustomer`       | none                         | `({ user, session, referenceId, action }) => boolean`. **Required** when `customer` is `"organization"`. Return exactly `true` to allow. `action` is `link`, `unlink`, `status`, `access-token` or `bill`.      |
+| `profileName`             | see below                    | `(ctx) => string`, the name sent to Anthropic for the customer's user profile. `ctx` has `referenceId`, `referenceType`, `userId`, `user`, `session`.                                                           |
+| `tokenMode`               | `false`                      | See [token mode](#operator-mode-vs-token-mode).                                                                                                                                                                 |
+| `identity`                | built-in                     | `{ type: "builtin", subject?, keyAlgorithm?: "ES256" \| "RS256" }` or `{ type: "custom", getAssertion({ audience }) => Promise<string> }`. With `custom`, the issuer endpoints are not mounted (404).           |
+| `redirectPath`            | `"/claude-billing/callback"` | Must start with `/`. A custom value must also be registered in the Anthropic OAuth app.                                                                                                                         |
+| `hooks`                   | none                         | `onLinked`, `onUnlinked`, `onRefreshFailed`, `onBillingError`. Each receives an event with `referenceId`. A hook that throws is logged and ignored.                                                             |
+| `rateLimit`               | see below                    | `false`, or `{ link?, status?, accessToken? }`, each `{ window, max }` (seconds, requests per client IP). Overrides the plugin's rules one by one. `false` adds none; Better Auth's global limit still applies. |
+| `fetch`                   | `globalThis.fetch`           | For tests and custom transports. **It must not retry**: it also carries token refreshes, and a refresh token resent outside Anthropic's 30-second window silently revokes the customer's link.                  |
+| `authHost`, `apiHost`     | Anthropic production         | Overridable for tests only.                                                                                                                                                                                     |
+
+### Rate limits
+
+The plugin adds rules to Better Auth's rate limiter for the endpoints that cost a call to Anthropic or hand out tokens:
+
+| Endpoint                            | Default     | Option key    |
+| ----------------------------------- | ----------- | ------------- |
+| `POST /claude-billing/link`         | 5 per 60 s  | `link`        |
+| `GET /claude-billing/status`        | 30 per 60 s | `status`      |
+| `POST /claude-billing/access-token` | 30 per 60 s | `accessToken` |
+
+Better Auth's limiter counts per client IP and path, sees only the path (so the `status` rule covers plain reads and `refresh=true` alike), and applies to HTTP requests only, not to `auth.api.*` calls. It is **off by default outside production**; set `rateLimit: { enabled: true }` in `betterAuth()` to turn it on elsewhere. Behind a proxy, set `advanced.ipAddress` so it sees the real client IP.
+
+```ts
+claudeBilling({
+  // ...
+  rateLimit: { link: { window: 60, max: 10 } }, // status and accessToken keep their defaults
+});
+```
 
 ### The default profile name may include a personal detail
 

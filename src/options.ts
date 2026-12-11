@@ -25,6 +25,23 @@ export type ClaudeBillingIdentity =
   | { type: "builtin"; subject?: string; keyAlgorithm?: "ES256" | "RS256" }
   | { type: "custom"; getAssertion: (p: { audience: string }) => Promise<string> };
 
+/** One rate-limit rule: at most `max` requests per `window` seconds, per client IP. */
+export interface ClaudeBillingRateLimitRule {
+  /** Seconds. */
+  window: number;
+  max: number;
+}
+
+/** Per-endpoint overrides for the plugin's rate-limit rules. */
+export interface ClaudeBillingRateLimit {
+  /** `POST /claude-billing/link` (each call reaches Anthropic). Default 5 per 60 s. */
+  link?: ClaudeBillingRateLimitRule;
+  /** `GET /claude-billing/status` (`refresh` reaches Anthropic). Default 30 per 60 s. */
+  status?: ClaudeBillingRateLimitRule;
+  /** `POST /claude-billing/access-token`. Default 30 per 60 s. */
+  accessToken?: ClaudeBillingRateLimitRule;
+}
+
 export interface ClaudeBillingOptions {
   /** OAuth app client id (`clid_...`). */
   clientId: string;
@@ -56,6 +73,11 @@ export interface ClaudeBillingOptions {
   /** Default `"/claude-billing/callback"`. */
   redirectPath?: string;
   hooks?: ClaudeBillingHooks;
+  /**
+   * The plugin's rate-limit rules, enforced by Better Auth's rate limiter when it is
+   * enabled. `false` adds none (Better Auth's global limit still applies).
+   */
+  rateLimit?: false | ClaudeBillingRateLimit;
   /** For tests and custom transports. */
   fetch?: typeof fetch;
   /** Default `https://auth.claude.com`. Overridable for tests only. */
@@ -81,6 +103,7 @@ export interface ResolvedOptions
     | "tokenMode"
     | "identity"
     | "redirectPath"
+    | "rateLimit"
     | "fetch"
     | "authHost"
     | "apiHost"
@@ -91,6 +114,7 @@ export interface ResolvedOptions
   tokenMode: boolean;
   identity: ClaudeBillingIdentity;
   redirectPath: string;
+  rateLimit: false | Required<ClaudeBillingRateLimit>;
   fetch: typeof fetch;
   authHost: string;
   apiHost: string;
@@ -138,12 +162,14 @@ export function resolveOptions(o: ClaudeBillingOptions): ResolvedOptions {
     throw new Error(`claudeBilling: redirectPath must start with "/"`);
   }
   const identity = resolveIdentity(o.identity);
+  const rateLimit = resolveRateLimit(o.rateLimit);
   return {
     ...o,
     customer,
     tokenMode: o.tokenMode ?? false,
     identity,
     redirectPath,
+    rateLimit,
     // A plain call: Workers throws "Illegal invocation" when the global fetch gets a foreign `this`.
     fetch: o.fetch ?? ((input, init) => globalThis.fetch(input, init)),
     authHost: o.authHost ?? "https://auth.claude.com",
@@ -151,6 +177,35 @@ export function resolveOptions(o: ClaudeBillingOptions): ResolvedOptions {
     _now: o._now ?? Date.now,
     _sleep: o._sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
   };
+}
+
+export const DEFAULT_RATE_LIMIT: Required<ClaudeBillingRateLimit> = {
+  link: { window: 60, max: 5 },
+  status: { window: 60, max: 30 },
+  accessToken: { window: 60, max: 30 },
+};
+
+function resolveRateLimit(
+  rateLimit: ClaudeBillingOptions["rateLimit"],
+): false | Required<ClaudeBillingRateLimit> {
+  if (rateLimit === false) return false;
+  if (rateLimit === undefined) return { ...DEFAULT_RATE_LIMIT };
+  if (typeof rateLimit !== "object" || rateLimit === null) {
+    throw new Error(`claudeBilling: rateLimit must be false or an object`);
+  }
+  const out = { ...DEFAULT_RATE_LIMIT };
+  for (const key of Object.keys(DEFAULT_RATE_LIMIT) as (keyof ClaudeBillingRateLimit)[]) {
+    const rule = rateLimit[key];
+    if (rule === undefined) continue;
+    for (const field of ["window", "max"] as const) {
+      const v = rule?.[field];
+      if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
+        throw new Error(`claudeBilling: rateLimit.${key}.${field} must be a positive integer`);
+      }
+    }
+    out[key] = { window: rule.window, max: rule.max };
+  }
+  return out;
 }
 
 function resolveIdentity(identity: ClaudeBillingIdentity | undefined): ClaudeBillingIdentity {

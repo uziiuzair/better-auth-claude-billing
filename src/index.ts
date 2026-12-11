@@ -3,6 +3,7 @@ import { billingEndpoints, CLAUDE_BILLING_OPTIONS } from "./billing/context";
 import { CLAUDE_BILLING_ERROR_CODES } from "./errors";
 import { identityEndpoints } from "./identity/routes";
 import { type ClaudeBillingOptions, resolveOptions } from "./options";
+import { rateLimitRules } from "./rate-limit";
 import { linkEndpoints } from "./routes/link";
 import { manageEndpoints } from "./routes/manage";
 import { tokenEndpoints } from "./routes/token";
@@ -25,6 +26,7 @@ export const claudeBilling = (options: ClaudeBillingOptions) => {
       ...billingEndpoints(opts),
       ...tokenEndpoints(opts),
     },
+    rateLimit: rateLimitRules(opts),
     $ERROR_CODES: CLAUDE_BILLING_ERROR_CODES,
   } satisfies BetterAuthPlugin;
   // Lets `handleClaudeBillingError` / `createBilledAnthropic` find this instance's options.
@@ -44,7 +46,12 @@ export type { BillingContext, ClaudeBillingAuthLike } from "./billing/context";
 export { handleClaudeBillingError } from "./billing/context";
 export type { ClaudeBillingErrorCode } from "./errors";
 export { CLAUDE_BILLING_ERROR_CODES, ClaudeBillingError, toAPIError } from "./errors";
-export type { ClaudeBillingOptions, ResolvedOptions } from "./options";
+export type {
+  ClaudeBillingOptions,
+  ClaudeBillingRateLimit,
+  ClaudeBillingRateLimitRule,
+  ResolvedOptions,
+} from "./options";
 export { resolveOptions } from "./options";
 export { claudeBillingSchema } from "./schema";
 export type { AccessToken } from "./token/refresh";

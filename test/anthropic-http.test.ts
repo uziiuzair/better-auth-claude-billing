@@ -647,3 +647,69 @@ describe("errors", () => {
     });
   });
 });
+
+describe("redirects are never followed (Workers rejects redirect: error)", () => {
+  const redirect = () =>
+    new Response(null, { status: 302, headers: { location: "https://evil.test/" } });
+
+  it("every Anthropic call is made with redirect: manual", async () => {
+    const env = await setup();
+    const inits: (RequestInit | undefined)[] = [];
+    const opts = {
+      ...env.opts,
+      fetch: ((input: RequestInfo | URL, init?: RequestInit) => {
+        inits.push(init);
+        return env.fake.fetch(input, init);
+      }) as typeof fetch,
+    };
+    const { id } = await createUserProfile(env.ctx, opts, { name: "Ada", referenceId: "u1" });
+    await pushAuthorizationRequest(env.ctx, opts, {
+      redirectUri: REDIRECT,
+      state: "st",
+      codeChallenge: await challengeOf(VERIFIER),
+      userProfileId: id,
+      offlineAccess: true,
+    });
+    await refreshTokens(env.ctx, opts, "rt_unknown");
+    expect(inits.length).toBeGreaterThanOrEqual(3);
+    for (const i of inits) expect(i?.redirect).toBe("manual");
+  });
+
+  it("a 302 from the auth host fails the call, unfollowed", async () => {
+    const env = await setup();
+    const { id } = await createUserProfile(env.ctx, env.opts, { name: "Ada", referenceId: "u1" });
+    env.fake.fail("par", redirect());
+    await expect(
+      pushAuthorizationRequest(env.ctx, env.opts, {
+        redirectUri: REDIRECT,
+        state: "st",
+        codeChallenge: await challengeOf(VERIFIER),
+        userProfileId: id,
+        offlineAccess: true,
+      }),
+    ).rejects.toMatchObject({
+      code: "ANTHROPIC_UNAVAILABLE",
+      message: expect.stringContaining("302"),
+    });
+  });
+
+  it("a 302 on refresh counts as an answer (maybe_sent), not unreachable", async () => {
+    const env = await setup();
+    env.fake.fail("token.refresh", redirect());
+    expect(await refreshTokens(env.ctx, env.opts, "rt_any")).toEqual({ kind: "maybe_sent" });
+  });
+
+  it("an opaque redirect (status 0) on refresh is also an answer", async () => {
+    const env = await setup();
+    const opaque = {
+      ...env.opts,
+      fetch: (async () => {
+        const r = new Response(null, { status: 200 });
+        Object.defineProperty(r, "status", { value: 0 });
+        Object.defineProperty(r, "type", { value: "opaqueredirect" });
+        return r;
+      }) as typeof fetch,
+    };
+    expect(await refreshTokens(env.ctx, opaque, "rt_any")).toEqual({ kind: "maybe_sent" });
+  });
+});

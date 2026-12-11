@@ -169,7 +169,9 @@ function neverSent(err: unknown): boolean {
 async function send(opts: ResolvedOptions, what: string, url: string, init: RequestInit) {
   let res: Response;
   try {
-    res = await opts.fetch(url, { ...init, redirect: "error" });
+    // "manual", not "error": workerd rejects "error" without a compatibility flag.
+    // A redirect answer is never followed; it fails below like any non-2xx.
+    res = await opts.fetch(url, { ...init, redirect: "manual" });
   } catch (err) {
     const code = causeCode(err);
     // Deliberately no `cause`: the original error may echo the request.
@@ -350,7 +352,7 @@ export async function refreshTokens(
   try {
     const res = await opts.fetch(`${opts.authHost}/v1/oauth/token`, {
       ...authInit(form),
-      redirect: "error",
+      redirect: "manual",
       signal,
     });
     a = await read(res);
@@ -375,6 +377,8 @@ export async function refreshTokens(
     return { kind: "retry_later", ...delay() };
   }
   const code = errorCodeOf(a.body);
+  // A redirect (3xx, or an opaque redirect with status 0) is never followed: Anthropic
+  // answered, so it is not "unreachable". It falls through to maybe_sent below.
   if (a.status >= 400 && a.status < 500) {
     // Anthropic's docs: a suspended organization also answers plain
     // invalid_grant, with nothing in the response to tell it apart.

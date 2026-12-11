@@ -144,7 +144,8 @@ export function resolveOptions(o: ClaudeBillingOptions): ResolvedOptions {
     tokenMode: o.tokenMode ?? false,
     identity,
     redirectPath,
-    fetch: o.fetch ?? globalThis.fetch,
+    // A plain call: Workers throws "Illegal invocation" when the global fetch gets a foreign `this`.
+    fetch: o.fetch ?? ((input, init) => globalThis.fetch(input, init)),
     authHost: o.authHost ?? "https://auth.claude.com",
     apiHost: o.apiHost ?? "https://api.anthropic.com",
     _now: o._now ?? Date.now,

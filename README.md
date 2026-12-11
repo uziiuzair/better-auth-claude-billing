@@ -361,6 +361,10 @@ The new key is published immediately and becomes the signing key 15 minutes late
 - **Network failures and runtimes.** A refresh that fails before any connection is made (Node/undici `ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, `EHOSTUNREACH`, `ENETUNREACH`, connect timeout; Bun `ConnectionRefused`, `FailedToOpenSocket`) does not count as a send and can be retried later. Any other network error counts as "might have been sent" and gets the one immediate resend. **On Cloudflare Workers fetch errors carry no code, so every network failure counts as "might have been sent"**: an outage there can push customers who refresh during it to `needs_relink`. A resend that is refused before use (unreachable, 429, 503 with `retry-after`) is not counted, so one repeat stays available inside the window.
 - **A custom `fetch` must not retry** (see the [configuration reference](#configuration-reference)).
 
+## Cloudflare Workers
+
+Works on Workers with the `nodejs_compat` compatibility flag; no extra flags needed.
+
 ## Error codes
 
 Plugin errors reach HTTP clients as `{ code, message }` with the status below. Codes are also available as `CLAUDE_BILLING_ERROR_CODES` (and Better Auth's `$ERROR_CODES`). In the link callback they arrive as `?error=<CODE>` on the redirect.

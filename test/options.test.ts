@@ -45,8 +45,27 @@ describe("resolveOptions", () => {
     expect(r.redirectPath).toBe("/claude-billing/callback");
     expect(r.authHost).toBe("https://auth.claude.com");
     expect(r.apiHost).toBe("https://api.anthropic.com");
-    expect(r.fetch).toBe(globalThis.fetch);
+    expect(typeof r.fetch).toBe("function");
     expect(r._now).toBe(Date.now);
+  });
+  it("default fetch survives a foreign `this` (Cloudflare Workers: Illegal invocation)", async () => {
+    const real = globalThis.fetch;
+    const seen: unknown[] = [];
+    // biome-ignore lint/suspicious/noExplicitAny: stubbing the global
+    (globalThis as any).fetch = function (this: unknown, input: unknown) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+      seen.push(input);
+      return Promise.resolve(new Response("ok"));
+    };
+    try {
+      const r = resolveOptions({ ...valid });
+      const holder = { fetch: r.fetch };
+      const res = await holder.fetch("https://example.test/");
+      expect(await res.text()).toBe("ok");
+      expect(seen).toEqual(["https://example.test/"]);
+    } finally {
+      globalThis.fetch = real;
+    }
   });
   it("redirectPath must start with /", () => {
     expect(() => resolveOptions({ ...valid, redirectPath: "callback" })).toThrow(/redirectPath/);

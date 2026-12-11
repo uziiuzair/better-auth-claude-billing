@@ -2,8 +2,9 @@ import { getMigrations } from "better-auth/db/migration";
 import { Hono } from "hono";
 import { createAuth, type DemoAuth } from "./auth";
 import type { DemoEnv, Deps } from "./env";
+import { MESSAGE_CAP, messageRoutes } from "./message";
 
-export const MESSAGE_CAP = 10;
+export { MESSAGE_CAP };
 export const GUEST_LIFETIME_MS = 30 * 60_000;
 
 /** Constant-time string compare: hash both sides, then compare every byte. */
@@ -63,6 +64,8 @@ export function createApp(env: DemoEnv, deps: Deps) {
       resetsInSeconds: Math.floor(resetsInMs / 1000),
     });
   });
+
+  app.route("/demo", messageRoutes(auth, deps));
 
   const admin = new Hono();
   admin.use(async (c, next) => {

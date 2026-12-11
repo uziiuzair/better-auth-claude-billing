@@ -3,6 +3,7 @@ import { anonymous } from "better-auth/plugins/anonymous";
 import { claudeBilling } from "better-auth-claude-billing";
 import { demoPlugin } from "./demo-plugin";
 import type { DemoEnv, Deps } from "./env";
+import { guestLimit } from "./guest-limit";
 
 function build(env: DemoEnv, deps: Deps) {
   const fakeHosts = env.FAKE_ORIGIN ? { authHost: env.FAKE_ORIGIN, apiHost: env.FAKE_ORIGIN } : {};
@@ -13,7 +14,9 @@ function build(env: DemoEnv, deps: Deps) {
     // biome-ignore lint/suspicious/noExplicitAny: either database shape is accepted
     database: deps.database as any,
     trustedOrigins: [env.BETTER_AUTH_URL],
-    rateLimit: { enabled: true },
+    // In D1, not in memory: a Worker's memory is per isolate and short-lived.
+    rateLimit: { enabled: true, storage: "database" },
+    hooks: { before: guestLimit(env.BETTER_AUTH_SECRET, deps.now) },
     // Cloudflare sets cf-connecting-ip and overwrites any client value; the
     // default (x-forwarded-for) is client-controlled on Workers.
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },

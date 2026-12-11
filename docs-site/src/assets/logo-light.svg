@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img">
+  <title>better-auth-claude-billing</title>
+  <defs>
+    <clipPath id="disc"><circle cx="606" cy="512" r="232"/></clipPath>
+  </defs>
+  <circle cx="606" cy="512" r="232" fill="#b4532a"/>
+  <circle cx="418" cy="512" r="204" fill="#8a3a1b" clip-path="url(#disc)"/>
+  <circle cx="418" cy="512" r="204" fill="none" stroke="#2a2017" stroke-width="56"/>
+</svg>

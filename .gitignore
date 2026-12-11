@@ -6,3 +6,5 @@ playground/.data/
 demo/.dev.vars
 demo/.wrangler
 demo/.secrets.local
+docs-site/dist
+docs-site/.astro

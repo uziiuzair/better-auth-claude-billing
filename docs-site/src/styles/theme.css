@@ -1,0 +1,79 @@
+/* Brand theme for the docs. Matches the demo: warm paper, ink, clay.
+ * Only Starlight's documented custom properties, plus a heading font.
+ * Bricolage Grotesque is self-hosted under the SIL OFL (public/fonts/OFL.txt). */
+
+@font-face {
+  font-family: "Bricolage";
+  src: url("/fonts/bricolage-600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Bricolage";
+  src: url("/fonts/bricolage-800.woff2") format("woff2");
+  font-weight: 800;
+  font-display: swap;
+}
+
+/* Dark theme (Starlight's default :root): kiln-dark ink, lightened clay. */
+:root {
+  --sl-color-white: #fbf7f0;
+  --sl-color-gray-1: #ece4d8;
+  --sl-color-gray-2: #ddd2c3;
+  --sl-color-gray-3: #b3a593;
+  --sl-color-gray-4: #7d705f;
+  --sl-color-gray-5: #4a4036;
+  --sl-color-gray-6: #2a241d;
+  --sl-color-black: #1f1a15;
+
+  /* Clay, lightened: #ec9a70 on #1f1a15 is about 7.7:1. */
+  --sl-color-accent-low: #4a2414;
+  --sl-color-accent: #c8643a;
+  --sl-color-accent-high: #ec9a70;
+
+  --bacb-heading-font: "Bricolage", var(--sl-font-system);
+}
+
+/* Light theme: cream paper, ink text, clay accent. */
+:root[data-theme="light"] {
+  --sl-color-white: #2a2017;
+  --sl-color-gray-1: #33281e;
+  --sl-color-gray-2: #43372b;
+  --sl-color-gray-3: #6b5d4d;
+  --sl-color-gray-4: #8f8170;
+  --sl-color-gray-5: #c9bca8;
+  --sl-color-gray-6: #e0d5c3;
+  --sl-color-gray-7: #ebe2d3;
+  --sl-color-black: #f3ecdf;
+
+  /* #9c4220 is clay as text on paper: about 5.5:1. */
+  --sl-color-accent-low: #f2dccb;
+  --sl-color-accent: #9c4220;
+  --sl-color-accent-high: #6e2c14;
+
+  --sl-color-bg-nav: #f3ecdf;
+  --sl-color-bg-sidebar: #f3ecdf;
+  --sl-color-bg-inline-code: #ebe2d3;
+}
+
+/* Headings in Bricolage Grotesque; body and code keep Starlight's fonts. */
+:is(.sl-markdown-content, .hero, .content-panel) :is(h1, h2, h3, h4),
+h1#_top,
+.site-title {
+  font-family: var(--bacb-heading-font);
+  letter-spacing: -0.01em;
+}
+h1#_top,
+.hero h1 {
+  font-weight: 800;
+}
+
+.hero h1 {
+  letter-spacing: -0.02em;
+}
+
+/* Feature cards: one clay accent instead of Starlight's rotating hues. */
+.card {
+  --sl-card-border: var(--sl-color-accent);
+  --sl-card-bg: var(--sl-color-accent-low);
+}

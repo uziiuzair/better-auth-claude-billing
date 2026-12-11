@@ -1,0 +1,48 @@
+import starlight from "@astrojs/starlight";
+import { defineConfig } from "astro/config";
+
+export default defineConfig({
+  output: "static",
+  integrations: [
+    starlight({
+      title: "better-auth-claude-billing",
+      description:
+        "Docs for better-auth-claude-billing, a Better Auth plugin for Claude Platform linked billing: your customers link their own Claude organization and pay for their own Claude usage.",
+      logo: {
+        light: "./src/assets/logo-light.svg",
+        dark: "./src/assets/logo-dark.svg",
+        alt: "",
+      },
+      favicon: "/favicon.svg",
+      customCss: ["./src/styles/theme.css"],
+      lastUpdated: false,
+      sidebar: [
+        {
+          label: "Start here",
+          items: [
+            { label: "Introduction", slug: "introduction" },
+            { label: "Quickstart", slug: "quickstart" },
+            { label: "Claude Console setup", slug: "console-setup" },
+          ],
+        },
+        {
+          label: "Guides",
+          items: [
+            { label: "Choosing a mode", slug: "choosing-a-mode" },
+            { label: "Billing requests", slug: "billing-requests" },
+            { label: "Background jobs", slug: "background-jobs" },
+            { label: "Errors & troubleshooting", slug: "troubleshooting" },
+            { label: "Going to production", slug: "production" },
+          ],
+        },
+        {
+          label: "Reference",
+          items: [
+            { label: "Configuration & server API", slug: "reference" },
+            { label: "For AI coding agents", slug: "ai-agents" },
+          ],
+        },
+      ],
+    }),
+  ],
+});

@@ -8,7 +8,10 @@
       "!node_modules",
       "!.superpowers",
       "!docs",
-      "!playground/.data"
+      "!playground/.data",
+      "!docs-site/dist",
+      "!docs-site/.astro",
+      "!docs-site/src/content"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },

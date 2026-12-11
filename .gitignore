@@ -5,3 +5,4 @@ coverage
 playground/.data/
 demo/.dev.vars
 demo/.wrangler
+demo/.secrets.local

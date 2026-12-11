@@ -1,5 +1,7 @@
 # better-auth-claude-billing
 
+[![npm](https://img.shields.io/npm/v/better-auth-claude-billing)](https://www.npmjs.com/package/better-auth-claude-billing) · [Docs](https://billing-demo.uziiuzair.com/docs/) · [Live demo](https://billing-demo.uziiuzair.com)
+
 A [Better Auth](https://better-auth.com) plugin for **Claude Platform linked billing**.
 
 Linked billing lets your app offer "Link your Claude account". Your customers connect their own Claude Platform organization to your app, and their Claude API usage is billed to them, not to you. No API key changes hands.

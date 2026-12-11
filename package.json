@@ -8,7 +8,9 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CLAUDE.md",
+    "skills"
   ],
   "exports": {
     ".": {

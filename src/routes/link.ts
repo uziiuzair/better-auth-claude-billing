@@ -283,7 +283,13 @@ export function linkEndpoints(opts: ResolvedOptions) {
         // RFC 9207: check the issuer before trusting anything else, errors included.
         if (param("iss") !== CALLBACK_ISSUER) throw fail("LINK_STATE_INVALID");
         const oauthError = param("error");
-        if (oauthError) throw fail(callbackErrorCode(oauthError));
+        if (oauthError) {
+          const desc = param("error_description");
+          ctx.context.logger.error(
+            `claudeBilling: Anthropic returned the link with error=${oauthError}${desc ? `: ${desc.slice(0, 200)}` : ""}`,
+          );
+          throw fail(callbackErrorCode(oauthError));
+        }
         const code = param("code");
         if (!code) throw fail("LINK_STATE_INVALID");
 
@@ -308,6 +314,9 @@ export function linkEndpoints(opts: ResolvedOptions) {
             const current = await findLink(ctx, p.referenceId).catch(() => null);
             throw fail(current?.status === "linked" ? "ALREADY_LINKED" : "NEEDS_RELINK");
           }
+          ctx.context.logger.error(
+            `claudeBilling: code exchange failed (${err.code}): ${err.message}`,
+          );
           throw fail(err.code);
         }
         const connectionId = tokens.connectionId ?? null;
